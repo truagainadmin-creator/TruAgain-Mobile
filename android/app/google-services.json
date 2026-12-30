@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "524586893812",
+    "project_id": "truagain-54d2b",
+    "storage_bucket": "truagain-54d2b.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:524586893812:android:69fb181f41dded985df9a1",
+        "android_client_info": {
+          "package_name": "com.truagain.app"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyC1ENPGUFka72wwJRIEK0qOV1FKUyaaUE4"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

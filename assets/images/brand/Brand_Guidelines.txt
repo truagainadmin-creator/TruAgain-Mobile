@@ -1,0 +1,52 @@
+TRUAGAIN | BRAND IDENTITY
+Approved design direction • December 2026
+
+NAME: TruAgain (one word, capital T and A)
+SLOGAN: Rise With Confidence
+MARKETING MESSAGE: Your credit. Your future. Your confidence.
+POSITIONING: AI-powered credit repair and financial education.
+VOICE: Clear, professional, supportive, transparent and empowering.
+
+VISUAL SYSTEM
+Trust Navy       #09234B
+Confidence Blue  #0754C7
+Achievement Gold #D9A21B
+Light Blue       #397FF0 (dark-background and app-icon accent only)
+White            #FFFFFF
+Black            #000000 (monochrome reproduction)
+
+The three ascending wings represent forward movement and confidence.
+Preserve their shape, proportions, order and separation. Tru is navy and
+Again is royal blue in the full-color wordmark.
+
+FILE SELECTION
+Full: wings, wordmark and official slogan; advertising and promotional use.
+Primary: wings and wordmark; website navigation, stationery and other
+compact applications.
+Wordmark: lettering alone; when symbol-free branding is appropriate.
+Wing: standalone mark; favicons, profile avatars and small placements.
+App Icon: square navy icon with white, gold and light-blue wings. The
+1024-pixel master has no baked-in corner clipping; platforms apply masks.
+Smaller PNG sizes are provided for web, mobile and favicon use.
+
+SVG files have text converted to outlines, so fonts are not required.
+PNG logos have transparent backgrounds, except the app-icon tiles.
+Use color artwork on light fields and reversed or white on dark fields.
+Use black for monochrome print and trademark design review.
+The wordmark uses Liberation Sans Bold, an Arial-compatible substitute
+for the approved in-chat Arial-style design. Slogan uses Liberation Sans.
+
+Avoid gradients, outlines, shadows, stretching, rotation or additional
+symbols. Keep at least one capital-letter height of clear space around
+the artwork where practical. Omit the slogan if it becomes unreadable.
+Use the app icon or wing alone in very small placements.
+Do not add TM or registered trademark symbols to these assets.
+
+TRUST IN PRACTICE
+Describe what the product does clearly alongside the brand; don't make
+guarantees about credit-score changes or deletions. Do not imply security
+certifications or regulatory endorsements that have not been verified.
+Use accessible contact details and transparent pricing in marketing.
+
+Design files are ready for practical use, not a trademark opinion or
+clearance. No trademark registration or exclusivity is claimed.
