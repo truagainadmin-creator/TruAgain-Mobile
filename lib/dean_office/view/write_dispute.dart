@@ -4,14 +4,11 @@ import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:get/get.dart';
 import 'package:truagain/ai_buddy/controller/chat_controller.dart';
-import 'package:truagain/common/custom_loading_indicator.dart';
 import 'package:truagain/common/tru_again_ui.dart';
 import 'package:truagain/constants/colors.dart';
 import 'package:truagain/dean_office/view/credit_dispute_letter.dart';
 import 'package:truagain/auth/controller/api_controller.dart';
-import 'package:truagain/dean_office/model/credit_report_model.dart';
 import 'package:truagain/profile/controller/profile_controller.dart';
-import 'dart:convert';
 
 class DisputeDetailsScreen extends StatefulWidget {
   final List<Map<String, String>>? selectedIssues;
@@ -49,6 +46,7 @@ class _DisputeDetailsScreenState extends State<DisputeDetailsScreen> {
   // Round and final dispute tracking
   int _currentRound = 1;
   bool _isFinalDispute = false;
+  late final TextEditingController _roundController;
 
   // Account types mapping
   final List<String> accountTypes = [
@@ -297,6 +295,7 @@ class _DisputeDetailsScreenState extends State<DisputeDetailsScreen> {
   @override
   void initState() {
     super.initState();
+    _roundController = TextEditingController(text: _currentRound.toString());
     if (widget.selectedIssues != null && widget.selectedIssues!.isNotEmpty) {
       _selectedDemands = List.filled(widget.selectedIssues!.length, null);
       _selectedAccountTypes = List.filled(widget.selectedIssues!.length, null);
@@ -327,6 +326,7 @@ class _DisputeDetailsScreenState extends State<DisputeDetailsScreen> {
 
   @override
   void dispose() {
+    _roundController.dispose();
     for (var controller in _creditorControllers) {
       controller.dispose();
     }
@@ -338,6 +338,20 @@ class _DisputeDetailsScreenState extends State<DisputeDetailsScreen> {
       account['accountNumberController']?.dispose();
     }
     super.dispose();
+  }
+
+  void _updateRound(int nextRound) {
+    final clamped = nextRound.clamp(1, 99);
+    setState(() {
+      _currentRound = clamped;
+      final text = clamped.toString();
+      if (_roundController.text != text) {
+        _roundController.value = TextEditingValue(
+          text: text,
+          selection: TextSelection.collapsed(offset: text.length),
+        );
+      }
+    });
   }
 
   void _addManualAccount() {
@@ -519,6 +533,7 @@ class _DisputeDetailsScreenState extends State<DisputeDetailsScreen> {
         user: userData,
         round: _currentRound,
         isFinal: _isFinalDispute,
+        showErrorSnackbar: false,
       );
 
       if (generatedLetter != null) {
@@ -556,7 +571,8 @@ class _DisputeDetailsScreenState extends State<DisputeDetailsScreen> {
         if (mounted) {
           showTruAgainSnack(
             context,
-            'Failed to generate dispute letter.',
+            apiController.lastErrorMessage ??
+                'Failed to generate dispute letter.',
             isError: true,
           );
         }
@@ -571,13 +587,697 @@ class _DisputeDetailsScreenState extends State<DisputeDetailsScreen> {
         );
       }
     } finally {
-      setState(() => _isLoading = false);
+      if (mounted) {
+        setState(() => _isLoading = false);
+      }
     }
+  }
+
+  bool _isManualAccountComplete(Map<String, dynamic> account) {
+    return account['creditorController'].text.trim().isNotEmpty &&
+        account['accountNumberController'].text.trim().isNotEmpty &&
+        account['selectedAccountType'] != null &&
+        account['selectedFcraSection'] != null &&
+        account['selectedMetro2Section'] != null &&
+        account['selectedCivilCaseLaw'] != null &&
+        account['selectedDemand'] != null;
+  }
+
+  bool _isSelectedIssueComplete(int index) {
+    final creditorOk = !_isCreditorEditable[index] ||
+        _creditorControllers[index].text.trim().isNotEmpty;
+    final accountNumOk = !_isAccountNumberEditable[index] ||
+        _accountNumberControllers[index].text.trim().isNotEmpty;
+    return creditorOk && accountNumOk && _selectedDemands[index] != null;
+  }
+
+  Widget _buildAccountHeader({
+    required int accountNumber,
+    required bool isComplete,
+    required bool isReportIssue,
+    VoidCallback? onRemove,
+  }) {
+    return Row(
+      children: [
+        Container(
+          width: 28.w,
+          height: 28.w,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            color: AppColors.trustNavy,
+            borderRadius: BorderRadius.circular(8.r),
+          ),
+          child: Text(
+            '$accountNumber',
+            style: TextStyle(
+              fontSize: 13.sp,
+              fontWeight: FontWeight.w700,
+              color: Colors.white,
+            ),
+          ),
+        ),
+        SizedBox(width: 10.w),
+        Expanded(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Text(
+                'Account $accountNumber',
+                style: TextStyle(
+                  fontSize: 15.5.sp,
+                  fontWeight: FontWeight.w700,
+                  color: TruAgainUI.textPrimary,
+                ),
+              ),
+              Text(
+                isReportIssue ? 'From Credit Report' : 'Manual Entry',
+                style: TextStyle(
+                  fontSize: 11.5.sp,
+                  color: TruAgainUI.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+        if (isComplete)
+          TruAgainBadgeChip.success('Ready', icon: Icons.check_circle_outline)
+        else
+          TruAgainBadgeChip.neutral('Incomplete'),
+        if (onRemove != null) ...[
+          SizedBox(width: 8.w),
+          Material(
+            color: TruAgainUI.dangerBg,
+            borderRadius: BorderRadius.circular(9.r),
+            child: InkWell(
+              onTap: onRemove,
+              borderRadius: BorderRadius.circular(9.r),
+              child: Container(
+                width: 34.w,
+                height: 34.w,
+                alignment: Alignment.center,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(9.r),
+                  border: Border.all(color: TruAgainUI.dangerBorder, width: 1),
+                ),
+                child: Icon(
+                  Icons.delete_outline_rounded,
+                  color: TruAgainUI.danger,
+                  size: 18.sp,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ],
+    );
+  }
+
+  Widget _buildSubsectionTag(String title, IconData icon) {
+    return Row(
+      children: [
+        Icon(icon, size: 14.sp, color: AppColors.confidenceBlue),
+        SizedBox(width: 6.w),
+        Text(
+          title.toUpperCase(),
+          style: TextStyle(
+            fontSize: 11.sp,
+            fontWeight: FontWeight.w700,
+            color: AppColors.confidenceBlue,
+            letterSpacing: 0.7,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildStyledTextField({
+    required String label,
+    required TextEditingController controller,
+    required String hintText,
+    required IconData prefixIcon,
+    bool readOnly = false,
+    TextInputType? keyboardType,
+    List<TextInputFormatter>? inputFormatters,
+    String? Function(String?)? validator,
+    ValueChanged<String>? onChanged,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TruAgainFieldLabel(label),
+        TextFormField(
+          controller: controller,
+          readOnly: readOnly,
+          keyboardType: keyboardType,
+          inputFormatters: inputFormatters,
+          validator: validator,
+          onChanged: onChanged,
+          style: TextStyle(
+            fontSize: 14.sp,
+            fontWeight: FontWeight.w500,
+            color: readOnly ? TruAgainUI.textSecondary : TruAgainUI.textPrimary,
+          ),
+          decoration: TruAgainUI.inputDecoration(
+            hintText: hintText,
+            prefixIcon: Icon(
+              prefixIcon,
+              size: 18.sp,
+              color: readOnly ? TruAgainUI.hint : TruAgainUI.textSecondary,
+            ),
+          ).copyWith(
+            fillColor:
+                readOnly ? TruAgainUI.mutedSurface : TruAgainUI.surfaceSoft,
+          ),
+        ),
+      ],
+    );
+  }
+
+  Widget _buildStyledDropdown({
+    required String label,
+    required String? value,
+    required String hint,
+    required List<String> items,
+    required ValueChanged<String?>? onChanged,
+    IconData? prefixIcon,
+  }) {
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        TruAgainFieldLabel(label),
+        TruAgainDropdown<String>(
+          value: value,
+          hint: hint,
+          prefixIcon: prefixIcon,
+          options: items
+              .map(
+                (item) => TruAgainDropdownOption<String>(
+                  value: item,
+                  label: item,
+                ),
+              )
+              .toList(),
+          onChanged: onChanged,
+        ),
+      ],
+    );
+  }
+
+  Widget _buildSelectedIssueCard(int index) {
+    final allDemands = [
+      ...demands['Late Payments']!,
+      ...demands['Student Loans']!,
+      ...demands['Collections']!,
+      ...demands['Medical Collections']!,
+      ...demands['Charged-Off Accounts']!,
+      ...demands['Repossessions']!,
+      ...demands['Hard Inquiries']!,
+      ...demands['Child Support']!,
+      ...demands['Bankruptcy']!,
+    ].toSet().toList();
+
+    return Container(
+      margin: EdgeInsets.only(bottom: 14.h),
+      padding: EdgeInsets.all(16.w),
+      decoration: TruAgainUI.cardDecoration(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _buildAccountHeader(
+            accountNumber: index + 1,
+            isComplete: _isSelectedIssueComplete(index),
+            isReportIssue: true,
+          ),
+          Divider(height: 24.h, thickness: 1, color: TruAgainUI.border),
+          _buildStyledTextField(
+            label: 'Creditor\'s Name',
+            controller: _creditorControllers[index],
+            readOnly: !_isCreditorEditable[index],
+            hintText: 'Enter creditor name',
+            prefixIcon: Icons.account_balance_outlined,
+            keyboardType: TextInputType.name,
+            inputFormatters: [
+              FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z\s.-]')),
+            ],
+            validator: (value) {
+              if (_isCreditorEditable[index]) {
+                if (value == null || value.isEmpty) {
+                  return 'Please enter a creditor name';
+                }
+                if (value.contains(RegExp(r'[0-9]'))) {
+                  return 'Name cannot contain numbers';
+                }
+              }
+              return null;
+            },
+            onChanged: (_) => setState(() {}),
+          ),
+          SizedBox(height: 14.h),
+          _buildStyledTextField(
+            label: 'Account Number',
+            controller: _accountNumberControllers[index],
+            readOnly: !_isAccountNumberEditable[index],
+            hintText: 'Enter account number',
+            prefixIcon: Icons.tag_rounded,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            validator: (value) {
+              if (_isAccountNumberEditable[index] &&
+                  (value == null || value.isEmpty)) {
+                return 'Please enter an account number';
+              }
+              return null;
+            },
+            onChanged: (_) => setState(() {}),
+          ),
+          SizedBox(height: 14.h),
+          _buildStyledDropdown(
+            label: 'Your Demand',
+            value: _selectedDemands[index],
+            hint: 'Select your demand',
+            prefixIcon: Icons.gavel_rounded,
+            items: allDemands,
+            onChanged: (value) {
+              setState(() {
+                _selectedDemands[index] = value;
+              });
+            },
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildManualAccountCard(int displayIndex, int manualIndex) {
+    final account = _manualAccounts[manualIndex];
+    final String? selectedType = account['selectedAccountType'];
+    final bool hasType = selectedType != null;
+    final bool canRemove =
+        _manualAccounts.length > 1 || (widget.selectedIssues?.isNotEmpty ?? false);
+
+    return Container(
+      margin: EdgeInsets.only(bottom: 14.h),
+      padding: EdgeInsets.all(16.w),
+      decoration: TruAgainUI.cardDecoration(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _buildAccountHeader(
+            accountNumber: displayIndex + 1,
+            isComplete: _isManualAccountComplete(account),
+            isReportIssue: false,
+            onRemove:
+                canRemove ? () => _removeManualAccount(manualIndex) : null,
+          ),
+          Divider(height: 24.h, thickness: 1, color: TruAgainUI.border),
+          _buildSubsectionTag('Account Details', Icons.receipt_long_outlined),
+          SizedBox(height: 12.h),
+          _buildStyledTextField(
+            label: 'Creditor\'s Name',
+            controller: account['creditorController'],
+            hintText: 'e.g. Capital One, Midland Credit',
+            prefixIcon: Icons.account_balance_outlined,
+            keyboardType: TextInputType.name,
+            inputFormatters: [
+              FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z\s.-]')),
+            ],
+            validator: (value) {
+              if (value == null || value.isEmpty) {
+                return 'Please enter a creditor name';
+              }
+              if (value.contains(RegExp(r'[0-9]'))) {
+                return 'Name cannot contain numbers';
+              }
+              return null;
+            },
+            onChanged: (_) => setState(() {}),
+          ),
+          SizedBox(height: 14.h),
+          _buildStyledTextField(
+            label: 'Account Number',
+            controller: account['accountNumberController'],
+            hintText: 'Enter digits only',
+            prefixIcon: Icons.tag_rounded,
+            keyboardType: TextInputType.number,
+            inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+            validator: (value) {
+              if (value == null || value.isEmpty) {
+                return 'Please enter an account number';
+              }
+              return null;
+            },
+            onChanged: (_) => setState(() {}),
+          ),
+          SizedBox(height: 14.h),
+          _buildStyledDropdown(
+            label: 'Account Type',
+            value: selectedType,
+            hint: 'Select account type',
+            prefixIcon: Icons.category_outlined,
+            items: accountTypes,
+            onChanged: (value) {
+              setState(() {
+                account['selectedAccountType'] = value;
+                account['selectedFcraSection'] = null;
+                account['selectedMetro2Section'] = null;
+                account['selectedCivilCaseLaw'] = null;
+                account['selectedDemand'] = null;
+              });
+            },
+          ),
+          SizedBox(height: 18.h),
+          Container(
+            width: double.infinity,
+            padding: EdgeInsets.all(14.w),
+            decoration: BoxDecoration(
+              color: TruAgainUI.pageBg,
+              borderRadius: BorderRadius.circular(12.r),
+              border: Border.all(color: TruAgainUI.border, width: 1),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                _buildSubsectionTag(
+                  'Legal Citations & Demand',
+                  Icons.balance_outlined,
+                ),
+                if (!hasType) ...[
+                  SizedBox(height: 8.h),
+                  Text(
+                    'Select an Account Type above to unlock tailored FCRA, Metro 2, Case Law, and Demand options.',
+                    style: TextStyle(
+                      fontSize: 12.sp,
+                      color: TruAgainUI.textSecondary,
+                      height: 1.35,
+                    ),
+                  ),
+                ],
+                SizedBox(height: 12.h),
+                _buildStyledDropdown(
+                  label: 'FCRA Section',
+                  value: account['selectedFcraSection'],
+                  hint: hasType
+                      ? 'Select FCRA section'
+                      : 'Choose an account type first',
+                  items: hasType ? fcraSections[selectedType]! : const [],
+                  onChanged: hasType
+                      ? (value) {
+                          setState(() {
+                            account['selectedFcraSection'] = value;
+                          });
+                        }
+                      : null,
+                ),
+                SizedBox(height: 12.h),
+                _buildStyledDropdown(
+                  label: 'Metro 2 Section',
+                  value: account['selectedMetro2Section'],
+                  hint: hasType
+                      ? 'Select Metro 2 section'
+                      : 'Choose an account type first',
+                  items: hasType ? metro2Sections[selectedType]! : const [],
+                  onChanged: hasType
+                      ? (value) {
+                          setState(() {
+                            account['selectedMetro2Section'] = value;
+                          });
+                        }
+                      : null,
+                ),
+                SizedBox(height: 12.h),
+                _buildStyledDropdown(
+                  label: 'Civil Case Law',
+                  value: account['selectedCivilCaseLaw'],
+                  hint: hasType
+                      ? 'Select civil case law'
+                      : 'Choose an account type first',
+                  items: hasType ? civilCaseLaws[selectedType]! : const [],
+                  onChanged: hasType
+                      ? (value) {
+                          setState(() {
+                            account['selectedCivilCaseLaw'] = value;
+                          });
+                        }
+                      : null,
+                ),
+                SizedBox(height: 12.h),
+                _buildStyledDropdown(
+                  label: 'Your Demand',
+                  value: account['selectedDemand'],
+                  hint: hasType
+                      ? 'Select your demand'
+                      : 'Choose an account type first',
+                  items: hasType ? demands[selectedType]! : const [],
+                  onChanged: hasType
+                      ? (value) {
+                          setState(() {
+                            account['selectedDemand'] = value;
+                          });
+                        }
+                      : null,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildRoundStepButton({
+    required IconData icon,
+    required VoidCallback? onTap,
+  }) {
+    final bool enabled = onTap != null;
+    return Material(
+      color: enabled ? TruAgainUI.backButtonFill : TruAgainUI.mutedSurface,
+      borderRadius: BorderRadius.circular(10.r),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(10.r),
+        child: Container(
+          width: 40.w,
+          height: 40.w,
+          alignment: Alignment.center,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(10.r),
+            border: Border.all(color: TruAgainUI.border, width: 1),
+          ),
+          child: Icon(
+            icon,
+            size: 18.sp,
+            color: enabled ? TruAgainUI.textPrimary : TruAgainUI.hint,
+          ),
+        ),
+      ),
+    );
+  }
+
+  Widget _buildFilingSettingsCard() {
+    return Container(
+      padding: EdgeInsets.all(16.w),
+      decoration: TruAgainUI.cardDecoration(),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          _buildSubsectionTag('Filing Options', Icons.tune_rounded),
+          SizedBox(height: 14.h),
+          Row(
+            children: [
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      'Dispute Round',
+                      style: TextStyle(
+                        fontSize: 14.sp,
+                        fontWeight: FontWeight.w600,
+                        color: TruAgainUI.textPrimary,
+                      ),
+                    ),
+                    SizedBox(height: 2.h),
+                    Text(
+                      'Escalation cycle sent to the bureau',
+                      style: TextStyle(
+                        fontSize: 12.sp,
+                        color: TruAgainUI.textSecondary,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              SizedBox(width: 12.w),
+              _buildRoundStepButton(
+                icon: Icons.remove_rounded,
+                onTap: _currentRound > 1
+                    ? () => _updateRound(_currentRound - 1)
+                    : null,
+              ),
+              SizedBox(width: 8.w),
+              SizedBox(
+                width: 56.w,
+                child: TextFormField(
+                  controller: _roundController,
+                  textAlign: TextAlign.center,
+                  keyboardType: TextInputType.number,
+                  inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                  style: TextStyle(
+                    fontSize: 15.sp,
+                    fontWeight: FontWeight.w700,
+                    color: TruAgainUI.textPrimary,
+                  ),
+                  decoration: TruAgainUI.inputDecoration(
+                    contentPadding: EdgeInsets.symmetric(
+                      horizontal: 6.w,
+                      vertical: 10.h,
+                    ),
+                  ),
+                  onChanged: (value) {
+                    final parsed = int.tryParse(value);
+                    if (parsed != null && parsed >= 1) {
+                      setState(() {
+                        _currentRound = parsed.clamp(1, 99);
+                      });
+                    }
+                  },
+                ),
+              ),
+              SizedBox(width: 8.w),
+              _buildRoundStepButton(
+                icon: Icons.add_rounded,
+                onTap: _currentRound < 99
+                    ? () => _updateRound(_currentRound + 1)
+                    : null,
+              ),
+            ],
+          ),
+          SizedBox(height: 14.h),
+          Material(
+            color: _isFinalDispute ? TruAgainUI.goldBg : TruAgainUI.surfaceSoft,
+            borderRadius: BorderRadius.circular(12.r),
+            child: InkWell(
+              onTap: () {
+                setState(() {
+                  _isFinalDispute = !_isFinalDispute;
+                });
+              },
+              borderRadius: BorderRadius.circular(12.r),
+              child: Container(
+                padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 12.h),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(12.r),
+                  border: Border.all(
+                    color: _isFinalDispute
+                        ? const Color(0x66D9A21B)
+                        : TruAgainUI.border,
+                    width: 1,
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    TruAgainCheckbox(
+                      value: _isFinalDispute,
+                      onChanged: (value) {
+                        setState(() {
+                          _isFinalDispute = value ?? false;
+                        });
+                      },
+                    ),
+                    SizedBox(width: 12.w),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            'Mark as Final Dispute',
+                            style: TextStyle(
+                              fontSize: 13.5.sp,
+                              fontWeight: FontWeight.w600,
+                              color: TruAgainUI.textPrimary,
+                            ),
+                          ),
+                          SizedBox(height: 2.h),
+                          Text(
+                            'Flags this letter as a final notice prior to formal escalation.',
+                            style: TextStyle(
+                              fontSize: 11.5.sp,
+                              color: TruAgainUI.textSecondary,
+                              height: 1.3,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildBottomActionBar(int totalAccounts, bool isReady) {
+    return Container(
+      decoration: const BoxDecoration(
+        color: Colors.white,
+        border: Border(
+          top: BorderSide(color: TruAgainUI.border, width: 1),
+        ),
+        boxShadow: [
+          BoxShadow(
+            color: Color(0x0D09234B),
+            blurRadius: 12,
+            offset: Offset(0, -3),
+          ),
+        ],
+      ),
+      padding: EdgeInsets.fromLTRB(16.w, 12.h, 16.w, 12.h),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Row(
+              children: [
+                Text(
+                  '$totalAccounts ${totalAccounts == 1 ? 'Account' : 'Accounts'} • Round $_currentRound',
+                  style: TextStyle(
+                    fontSize: 12.5.sp,
+                    fontWeight: FontWeight.w600,
+                    color: TruAgainUI.textSecondary,
+                  ),
+                ),
+                const Spacer(),
+                isReady
+                    ? TruAgainBadgeChip.success(
+                        'Ready to Generate',
+                        icon: Icons.check_circle_outline,
+                      )
+                    : TruAgainBadgeChip.neutral('Fill Required Fields'),
+              ],
+            ),
+            SizedBox(height: 10.h),
+            TruAgainPrimaryButton(
+              label: 'Generate Dispute Letter',
+              icon: Icons.description_outlined,
+              isLoading: _isLoading,
+              onPressed: (_isLoading || !isReady) ? null : _generateLetter,
+            ),
+          ],
+        ),
+      ),
+    );
   }
 
   @override
   Widget build(BuildContext context) {
-    final bool isManualEmpty = (widget.selectedIssues?.isEmpty ?? true) &&
+    final int selectedCount = widget.selectedIssues?.length ?? 0;
+    final int totalAccounts = selectedCount + _manualAccounts.length;
+    final bool isReady = _areAllFieldsSelected();
+    final bool isManualEmpty = selectedCount == 0 &&
         _manualAccounts.isNotEmpty &&
         _manualAccounts.length == 1 &&
         _manualAccounts.first['creditorController'].text.isEmpty &&
@@ -590,681 +1290,49 @@ class _DisputeDetailsScreenState extends State<DisputeDetailsScreen> {
         backgroundColor: Colors.white,
         onBackPressed: () => Get.back(),
       ),
+      bottomNavigationBar: _buildBottomActionBar(totalAccounts, isReady),
       body: Form(
         key: _formKey,
         autovalidateMode: AutovalidateMode.onUserInteraction,
-        child: Padding(
-          padding: EdgeInsets.all(16.r),
+        child: SingleChildScrollView(
+          keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
           child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
               TruAgainNavyBanner(
                 eyebrowIcon: Icons.gavel_outlined,
                 eyebrowText: 'DEAN OFFICE',
-                title: (widget.selectedIssues?.isNotEmpty ?? false)
+                title: selectedCount > 0
                     ? 'AI-Targeted Dispute'
                     : 'Manual Dispute Letter',
-                subtitle: isManualEmpty || (widget.selectedIssues?.isEmpty ?? true)
+                subtitle: isManualEmpty || selectedCount == 0
                     ? 'Fill in account details and legal citations to build your letter.'
                     : 'Select your demands for the issues detected on your report.',
-              ),
-              SizedBox(height: 14.h),
-              Expanded(
-                child: ListView.builder(
-                  itemCount: (widget.selectedIssues?.length ?? 0) + _manualAccounts.length,
-                  itemBuilder: (context, index) {
-                    // Check if this is a selected issue or manual account
-                    bool isSelectedIssue = widget.selectedIssues != null && 
-                        index < widget.selectedIssues!.length;
-                    
-                    if (isSelectedIssue) {
-                      // Selected issue from credit report
-                      final issue = widget.selectedIssues![index];
-                      return Container(
-                        margin: EdgeInsets.only(bottom: 16.h),
-                        padding: EdgeInsets.all(16.w),
-                        decoration: TruAgainUI.cardDecoration(),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Account ${index + 1}',
-                              style: TextStyle(
-                                fontSize: 16.sp,
-                                fontWeight: FontWeight.bold,
-                                color: Colors.grey.shade800,
-                              ),
-                            ),
-                            SizedBox(height: 16.h),
-                            Text(
-                              'Creditor\'s Name',
-                              style: TextStyle(
-                                fontSize: 14.sp,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.grey.shade700,
-                              ),
-                            ),
-                            SizedBox(height: 8.h),
-                            TextFormField(
-                              controller: _creditorControllers[index],
-                              readOnly: !_isCreditorEditable[index],
-                              keyboardType: TextInputType.name,
-                              inputFormatters: [
-                                FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z\s.-]')),
-                              ],
-                              validator: (value) {
-                                if (_isCreditorEditable[index]) {
-                                  if (value == null || value.isEmpty) {
-                                    return 'Please enter a creditor name';
-                                  }
-                                  if (value.contains(RegExp(r'[0-9]'))) {
-                                    return 'Name cannot contain numbers';
-                                  }
-                                }
-                                return null;
-                              },
-                              style: TextStyle(
-                                fontSize: 14.sp,
-                                color: _isCreditorEditable[index]
-                                    ? Colors.black87
-                                    : Colors.grey.shade600,
-                              ),
-                              decoration: InputDecoration(
-                                filled: true,
-                                fillColor: _isCreditorEditable[index]
-                                    ? Colors.white
-                                    : Colors.grey.shade100,
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(8.r),
-                                  borderSide: BorderSide(color: Colors.grey.shade300),
-                                ),
-                                enabledBorder: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(8.r),
-                                  borderSide: BorderSide(color: Colors.grey.shade300),
-                                ),
-                                contentPadding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 14.h),
-                              ),
-                            ),
-                            SizedBox(height: 16.h),
-                            Text(
-                              'Account Number',
-                              style: TextStyle(
-                                fontSize: 14.sp,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.grey.shade700,
-                              ),
-                            ),
-                            SizedBox(height: 8.h),
-                            TextFormField(
-                              controller: _accountNumberControllers[index],
-                              readOnly: !_isAccountNumberEditable[index],
-                              keyboardType: TextInputType.number,
-                              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                              validator: (value) {
-                                if (_isAccountNumberEditable[index] && (value == null || value.isEmpty)) {
-                                  return 'Please enter an account number';
-                                }
-                                return null;
-                              },
-                              style: TextStyle(
-                                fontSize: 14.sp,
-                                color: _isAccountNumberEditable[index]
-                                    ? Colors.black87
-                                    : Colors.grey.shade600,
-                              ),
-                              decoration: InputDecoration(
-                                filled: true,
-                                fillColor: _isAccountNumberEditable[index]
-                                    ? Colors.white
-                                    : Colors.grey.shade100,
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(8.r),
-                                  borderSide: BorderSide(color: Colors.grey.shade700),
-                                ),
-                                enabledBorder: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(8.r),
-                                  borderSide: BorderSide(color: Colors.grey.shade700),
-                                ),
-                                contentPadding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 14.h),
-                              ),
-                            ),
-                            SizedBox(height: 16.h),
-                            // For selected issues (from credit report), only show demands dropdown
-                            // Your Demand dropdown
-                            Text(
-                              'Your Demand',
-                              style: TextStyle(
-                                fontSize: 14.sp,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.grey.shade700,
-                              ),
-                            ),
-                            SizedBox(height: 8.h),
-                            DropdownButtonFormField<String>(
-                              value: _selectedDemands[index],
-                              hint: Text(
-                                'Select your demand',
-                                style: TextStyle(
-                                  color: Colors.grey.shade500,
-                                  fontSize: 14.sp,
-                                ),
-                              ),
-                              items: [
-                                // Show all available demands for selected issues
-                                ...demands['Late Payments']!,
-                                ...demands['Student Loans']!,
-                                ...demands['Collections']!,
-                                ...demands['Medical Collections']!,
-                                ...demands['Charged-Off Accounts']!,
-                                ...demands['Repossessions']!,
-                                ...demands['Hard Inquiries']!,
-                                ...demands['Child Support']!,
-                                ...demands['Bankruptcy']!,
-                              ].toSet().map((String demand) {
-                                return DropdownMenuItem(
-                                  value: demand,
-                                  child: Text(
-                                    demand,
-                                    style: TextStyle(fontSize: 11.sp),
-                                    overflow: TextOverflow.ellipsis,
-                                    maxLines: 2,
-                                  ),
-                                );
-                              }).toList(),
-                              onChanged: (value) {
-                                setState(() {
-                                  _selectedDemands[index] = value;
-                                });
-                              },
-                              decoration: InputDecoration(
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(8.r),
-                                  borderSide: BorderSide(color: Colors.grey.shade300),
-                                ),
-                                contentPadding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 14.h),
-                              ),
-                              isExpanded: true,
-                            ),
-                          ],
-                        ),
-                      );
-                    } else {
-                      // Manual account
-                      final manualIndex = index - (widget.selectedIssues?.length ?? 0);
-                      final account = _manualAccounts[manualIndex];
-                      return Container(
-                        margin: EdgeInsets.only(bottom: 16.h),
-                        padding: EdgeInsets.all(16.w),
-                        decoration: TruAgainUI.cardDecoration(),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Row(
-                              children: [
-                                Expanded(
-                                  child: Text(
-                                    'Account ${index + 1}',
-                                    style: TextStyle(
-                                      fontSize: 16.sp,
-                                      fontWeight: FontWeight.bold,
-                                      color: Colors.grey.shade800,
-                                    ),
-                                  ),
-                                ),
-                                if (_manualAccounts.length > 1 || (widget.selectedIssues?.isNotEmpty ?? false))
-                                  IconButton(
-                                    onPressed: () => _removeManualAccount(manualIndex),
-                                    icon: Icon(
-                                      Icons.delete_outline,
-                                      color: Colors.red,
-                                      size: 20.r,
-                                    ),
-                                  ),
-                              ],
-                            ),
-                            SizedBox(height: 16.h),
-                            Text(
-                              'Creditor\'s Name',
-                              style: TextStyle(
-                                fontSize: 14.sp,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.grey.shade700,
-                              ),
-                            ),
-                            SizedBox(height: 8.h),
-                            TextFormField(
-                              controller: account['creditorController'],
-                              keyboardType: TextInputType.name,
-                              inputFormatters: [
-                                FilteringTextInputFormatter.allow(RegExp(r'[a-zA-Z\s.-]')),
-                              ],
-                              validator: (value) {
-                                if (value == null || value.isEmpty) {
-                                  return 'Please enter a creditor name';
-                                }
-                                if (value.contains(RegExp(r'[0-9]'))) {
-                                  return 'Name cannot contain numbers';
-                                }
-                                return null;
-                              },
-                              decoration: InputDecoration(
-                                hintText: 'Enter Creditor\'s name',
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(8.r),
-                                  borderSide: BorderSide(color: Colors.grey.shade300),
-                                ),
-                                enabledBorder: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(8.r),
-                                  borderSide: BorderSide(color: Colors.grey.shade300),
-                                ),
-                                contentPadding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 14.h),
-                              ),
-                              onChanged: (_) => setState(() {}),
-                            ),
-                            SizedBox(height: 16.h),
-                            Text(
-                              'Account Number',
-                              style: TextStyle(
-                                fontSize: 14.sp,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.grey.shade700,
-                              ),
-                            ),
-                            SizedBox(height: 8.h),
-                            TextFormField(
-                              controller: account['accountNumberController'],
-                              keyboardType: TextInputType.number,
-                              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                              validator: (value) {
-                                if (value == null || value.isEmpty) {
-                                  return 'Please enter an account number';
-                                }
-                                return null;
-                              },
-                              decoration: InputDecoration(
-                                hintText: 'Enter account number',
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(8.r),
-                                  borderSide: BorderSide(color: Colors.grey.shade300),
-                                ),
-                                enabledBorder: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(8.r),
-                                  borderSide: BorderSide(color: Colors.grey.shade300),
-                                ),
-                                contentPadding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 14.h),
-                              ),
-                              onChanged: (_) => setState(() {}),
-                            ),
-                            SizedBox(height: 16.h),
-                            // Account Type dropdown
-                            Text(
-                              'Account Type',
-                              style: TextStyle(
-                                fontSize: 14.sp,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.grey.shade700,
-                              ),
-                            ),
-                            SizedBox(height: 8.h),
-                            DropdownButtonFormField<String>(
-                              value: account['selectedAccountType'],
-                              hint: Text(
-                                'Select account type',
-                                style: TextStyle(
-                                  color: Colors.grey.shade500,
-                                  fontSize: 14.sp,
-                                ),
-                              ),
-                              items: accountTypes.map((String type) {
-                                return DropdownMenuItem(
-                                  value: type,
-                                  child: Text(
-                                    type,
-                                    style: TextStyle(fontSize: 12.sp),
-                                    overflow: TextOverflow.ellipsis,
-                                  ),
-                                );
-                              }).toList(),
-                              onChanged: (value) {
-                                setState(() {
-                                  account['selectedAccountType'] = value;
-                                  // Reset dependent dropdowns
-                                  account['selectedFcraSection'] = null;
-                                  account['selectedMetro2Section'] = null;
-                                  account['selectedCivilCaseLaw'] = null;
-                                  account['selectedDemand'] = null;
-                                });
-                              },
-                              decoration: InputDecoration(
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(8.r),
-                                  borderSide: BorderSide(color: Colors.grey.shade300),
-                                ),
-                                contentPadding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 14.h),
-                              ),
-                              isExpanded: true,
-                            ),
-                            SizedBox(height: 16.h),
-                            // FCRA Section dropdown
-                            Text(
-                              'FCRA Section',
-                              style: TextStyle(
-                                fontSize: 14.sp,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.grey.shade700,
-                              ),
-                            ),
-                            SizedBox(height: 8.h),
-                            DropdownButtonFormField<String>(
-                              value: account['selectedFcraSection'],
-                              hint: Text(
-                                account['selectedAccountType'] == null
-                                    ? 'Choose an account type first'
-                                    : 'Select FCRA section',
-                                style: TextStyle(
-                                  color: Colors.grey.shade500,
-                                  fontSize: 14.sp,
-                                ),
-                              ),
-                              items: account['selectedAccountType'] != null
-                                  ? fcraSections[account['selectedAccountType']]!.map((String section) {
-                                      return DropdownMenuItem(
-                                        value: section,
-                                        child: Text(
-                                          section,
-                                          style: TextStyle(fontSize: 11.sp),
-                                          overflow: TextOverflow.ellipsis,
-                                          maxLines: 2,
-                                        ),
-                                      );
-                                    }).toList()
-                                  : [],
-                              onChanged: account['selectedAccountType'] != null
-                                  ? (value) {
-                                      setState(() {
-                                        account['selectedFcraSection'] = value;
-                                      });
-                                    }
-                                  : null,
-                              decoration: InputDecoration(
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(8.r),
-                                  borderSide: BorderSide(color: Colors.grey.shade300),
-                                ),
-                                contentPadding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 14.h),
-                              ),
-                              isExpanded: true,
-                            ),
-                            SizedBox(height: 16.h),
-                            // Metro 2 Section dropdown
-                            Text(
-                              'Metro 2 Section',
-                              style: TextStyle(
-                                fontSize: 14.sp,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.grey.shade700,
-                              ),
-                            ),
-                            SizedBox(height: 8.h),
-                            DropdownButtonFormField<String>(
-                              value: account['selectedMetro2Section'],
-                              hint: Text(
-                                account['selectedAccountType'] == null
-                                    ? 'Choose an account type first'
-                                    : 'Select Metro 2 section',
-                                style: TextStyle(
-                                  color: Colors.grey.shade500,
-                                  fontSize: 14.sp,
-                                ),
-                              ),
-                              items: account['selectedAccountType'] != null
-                                  ? metro2Sections[account['selectedAccountType']]!.map((String section) {
-                                      return DropdownMenuItem(
-                                        value: section,
-                                        child: Text(
-                                          section,
-                                          style: TextStyle(fontSize: 11.sp),
-                                          overflow: TextOverflow.ellipsis,
-                                          maxLines: 2,
-                                        ),
-                                      );
-                                    }).toList()
-                                  : [],
-                              onChanged: account['selectedAccountType'] != null
-                                  ? (value) {
-                                      setState(() {
-                                        account['selectedMetro2Section'] = value;
-                                      });
-                                    }
-                                  : null,
-                              decoration: InputDecoration(
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(8.r),
-                                  borderSide: BorderSide(color: Colors.grey.shade300),
-                                ),
-                                contentPadding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 14.h),
-                              ),
-                              isExpanded: true,
-                            ),
-                            SizedBox(height: 16.h),
-                            // Civil Case Law dropdown
-                            Text(
-                              'Civil Case Law',
-                              style: TextStyle(
-                                fontSize: 14.sp,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.grey.shade700,
-                              ),
-                            ),
-                            SizedBox(height: 8.h),
-                            DropdownButtonFormField<String>(
-                              value: account['selectedCivilCaseLaw'],
-                              hint: Text(
-                                account['selectedAccountType'] == null
-                                    ? 'Choose an account type first'
-                                    : 'Select civil case law',
-                                style: TextStyle(
-                                  color: Colors.grey.shade500,
-                                  fontSize: 14.sp,
-                                ),
-                              ),
-                              items: account['selectedAccountType'] != null
-                                  ? civilCaseLaws[account['selectedAccountType']]!.map((String caseLaw) {
-                                      return DropdownMenuItem(
-                                        value: caseLaw,
-                                        child: Text(
-                                          caseLaw,
-                                          style: TextStyle(fontSize: 11.sp),
-                                          overflow: TextOverflow.ellipsis,
-                                          maxLines: 2,
-                                        ),
-                                      );
-                                    }).toList()
-                                  : [],
-                              onChanged: account['selectedAccountType'] != null
-                                  ? (value) {
-                                      setState(() {
-                                        account['selectedCivilCaseLaw'] = value;
-                                      });
-                                    }
-                                  : null,
-                              decoration: InputDecoration(
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(8.r),
-                                  borderSide: BorderSide(color: Colors.grey.shade300),
-                                ),
-                                contentPadding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 14.h),
-                              ),
-                              isExpanded: true,
-                            ),
-                            SizedBox(height: 16.h),
-                            // Your Demand dropdown
-                            Text(
-                              'Your Demand',
-                              style: TextStyle(
-                                fontSize: 14.sp,
-                                fontWeight: FontWeight.w600,
-                                color: Colors.grey.shade700,
-                              ),
-                            ),
-                            SizedBox(height: 8.h),
-                            DropdownButtonFormField<String>(
-                              value: account['selectedDemand'],
-                              hint: Text(
-                                account['selectedAccountType'] == null
-                                    ? 'Choose an account type first'
-                                    : 'Select your demand',
-                                style: TextStyle(
-                                  color: Colors.grey.shade500,
-                                  fontSize: 14.sp,
-                                ),
-                              ),
-                              items: account['selectedAccountType'] != null
-                                  ? demands[account['selectedAccountType']]!.map((String demand) {
-                                return DropdownMenuItem(
-                                  value: demand,
-                                  child: Text(
-                                    demand,
-                                          style: TextStyle(fontSize: 11.sp),
-                                    overflow: TextOverflow.ellipsis,
-                                    maxLines: 2,
-                                  ),
-                                );
-                                    }).toList()
-                                  : [],
-                              onChanged: account['selectedAccountType'] != null
-                                  ? (value) {
-                                setState(() {
-                                  account['selectedDemand'] = value;
-                                });
-                                    }
-                                  : null,
-                              decoration: InputDecoration(
-                                border: OutlineInputBorder(
-                                  borderRadius: BorderRadius.circular(8.r),
-                                  borderSide: BorderSide(color: Colors.grey.shade300),
-                                ),
-                                contentPadding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 14.h),
-                              ),
-                              isExpanded: true,
-                            ),
-                          ],
-                        ),
-                      );
-                    }
-                  },
+                trailing: TruAgainBadgeChip.gold(
+                  '$totalAccounts ${totalAccounts == 1 ? 'Account' : 'Accounts'}',
                 ),
               ),
-              SizedBox(height: 16.h),
-              
-              // Round and Final Dispute Controls
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'Round',
-                    style: TextStyle(
-                      fontSize: 14.sp,
-                      fontWeight: FontWeight.w600,
-                      color: Colors.grey.shade700,
+              Padding(
+                padding: EdgeInsets.fromLTRB(16.w, 16.h, 16.w, 24.h),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    for (int index = 0; index < totalAccounts; index++)
+                      if (index < selectedCount)
+                        _buildSelectedIssueCard(index)
+                      else
+                        _buildManualAccountCard(index, index - selectedCount),
+                    TruAgainSecondaryButton(
+                      label: 'Add Another Account',
+                      icon: Icons.add_circle_outline_rounded,
+                      height: 48.h,
+                      onPressed: _addManualAccount,
                     ),
-                  ),
-                  SizedBox(height: 8.h),
-                  TextFormField(
-                    initialValue: _currentRound.toString(),
-                    keyboardType: TextInputType.number,
-                    inputFormatters: [FilteringTextInputFormatter.digitsOnly],
-                    onChanged: (value) {
-                      if (value.isNotEmpty) {
-                        setState(() {
-                          _currentRound = int.tryParse(value) ?? 1;
-                        });
-                      }
-                    },
-                    decoration: InputDecoration(
-                      hintText: 'Enter round number to generate dispute',
-                      border: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8.r),
-                        borderSide: BorderSide(color: Colors.grey.shade300),
-                      ),
-                      enabledBorder: OutlineInputBorder(
-                        borderRadius: BorderRadius.circular(8.r),
-                        borderSide: BorderSide(color: Colors.grey.shade300),
-                      ),
-                      contentPadding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 14.h),
-                    ),
-                  ),
-                  SizedBox(height: 16.h),
-                  Row(
-                    children: [
-                      Checkbox(
-                        value: _isFinalDispute,
-                        onChanged: (bool? value) {
-                          setState(() {
-                            _isFinalDispute = value ?? false;
-                          });
-                        },
-                        activeColor: AppColors.primaryButtonColor,
-                      ),
-                      Expanded(
-                        child: Text(
-                          'Check this box if you want to mark it as a final dispute',
-                          style: TextStyle(
-                            fontSize: 14.sp,
-                            color: Colors.grey.shade700,
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  SizedBox(height: 16.h),
-                ],
-              ),
-              
-              // Add Account Button - Always visible
-              Container(
-                width: double.infinity,
-                height: 40.h,
-                margin: EdgeInsets.only(bottom: 16.h),
-                decoration: BoxDecoration(
-                  border: Border.all(color: AppColors.primaryButtonColor),
-                  borderRadius: BorderRadius.circular(8.r),
-                ),
-                child: ElevatedButton(
-                  style: ElevatedButton.styleFrom(
-                    backgroundColor: AppColors.primaryButtonColor,
-                    // shadowColor: Colors.transparent,
-                    shape: RoundedRectangleBorder(
-                      borderRadius: BorderRadius.circular(8.r),
-                    ),
-                  ),
-                  onPressed: _addManualAccount,
-                  child: Text(
-                    'Add New Account',
-                    style: TextStyle(
-                      fontSize: 14.sp,
-                      color: Colors.white,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
+                    SizedBox(height: 14.h),
+                    _buildFilingSettingsCard(),
+                  ],
                 ),
               ),
-              
-              ElevatedButton(
-                onPressed: (_isLoading || !_areAllFieldsSelected()) ? null : _generateLetter,
-                style: ElevatedButton.styleFrom(
-                  backgroundColor: AppColors.primaryButtonColor,
-                  disabledBackgroundColor: AppColors.primaryButtonColor.withOpacity(0.5),
-                  minimumSize: Size(double.infinity, 50.h),
-                  shape: RoundedRectangleBorder(
-                    borderRadius: BorderRadius.circular(8.r),
-                  ),
-                ),
-                child: _isLoading
-                    ? CustomLoadingIndicator(size: 30.w)
-                    : Text('Generate Now',
-                        style: TextStyle(fontSize: 16.sp, color: Colors.white)),
-              ),
-              SizedBox(height: 20.h),
             ],
           ),
         ),

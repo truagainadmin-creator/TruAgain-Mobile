@@ -98,6 +98,7 @@ class _CreditDisputeLetterScreenState extends State<CreditDisputeLetterScreen> {
           user: widget.userData!,
           round: widget.round,
           isFinal: widget.isFinal,
+          showErrorSnackbar: false,
         );
         
         if (regeneratedLetter != null) {
@@ -107,7 +108,7 @@ class _CreditDisputeLetterScreenState extends State<CreditDisputeLetterScreen> {
         } else if (mounted) {
           showTruAgainSnack(
             context,
-            'Failed to regenerate letter.',
+            apiController.lastErrorMessage ?? 'Failed to regenerate letter.',
             isError: true,
           );
         }

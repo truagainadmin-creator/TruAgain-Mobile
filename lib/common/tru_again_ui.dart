@@ -919,3 +919,404 @@ Future<bool> confirmLogout(BuildContext context) => showTruAgainConfirm(
       message: 'You will need to log in again to use TruAgain.',
       confirmLabel: 'Log out',
     );
+
+/// Option model for [TruAgainDropdown].
+class TruAgainDropdownOption<T> {
+  final T value;
+  final String label;
+  final String? subtitle;
+  final String? badge;
+
+  const TruAgainDropdownOption({
+    required this.value,
+    required this.label,
+    this.subtitle,
+    this.badge,
+  });
+}
+
+/// Anchored dropdown that always opens directly beneath the trigger field
+/// with clean brand styling instead of centering over the control.
+class TruAgainDropdown<T> extends StatefulWidget {
+  final T? value;
+  final String hint;
+  final List<TruAgainDropdownOption<T>> options;
+  final ValueChanged<T?>? onChanged;
+  final IconData? prefixIcon;
+
+  const TruAgainDropdown({
+    super.key,
+    required this.value,
+    required this.hint,
+    required this.options,
+    required this.onChanged,
+    this.prefixIcon,
+  });
+
+  @override
+  State<TruAgainDropdown<T>> createState() => _TruAgainDropdownState<T>();
+}
+
+class _TruAgainDropdownState<T> extends State<TruAgainDropdown<T>> {
+  bool _isOpen = false;
+
+  TruAgainDropdownOption<T>? get _selectedOption {
+    final current = widget.value;
+    if (current == null) return null;
+    for (final option in widget.options) {
+      if (option.value == current) return option;
+    }
+    return null;
+  }
+
+  Future<void> _openMenu() async {
+    if (widget.onChanged == null || widget.options.isEmpty || _isOpen) return;
+
+    FocusScope.of(context).unfocus();
+
+    final mq = MediaQuery.of(context);
+    final double bottomSafe =
+        mq.viewPadding.bottom + mq.viewInsets.bottom + 16.h;
+
+    RenderBox? box = context.findRenderObject() as RenderBox?;
+    if (box == null || !box.hasSize) return;
+
+    Offset offset = box.localToGlobal(Offset.zero);
+    Size size = box.size;
+
+    final double availableBelowNow =
+        mq.size.height - bottomSafe - (offset.dy + size.height + 6.h);
+    if (availableBelowNow < 190.h) {
+      await Scrollable.ensureVisible(
+        context,
+        alignment: 0.14,
+        duration: const Duration(milliseconds: 180),
+        curve: Curves.easeOutCubic,
+      );
+      if (!mounted) return;
+      box = context.findRenderObject() as RenderBox?;
+      if (box == null || !box.hasSize) return;
+      offset = box.localToGlobal(Offset.zero);
+      size = box.size;
+    }
+
+    final double menuTop = offset.dy + size.height + 6.h;
+    final double maxHeight =
+        (mq.size.height - bottomSafe - menuTop).clamp(110.0, 290.h);
+
+    setState(() => _isOpen = true);
+    final picked = await Navigator.of(context).push<T>(
+      _AnchoredDropdownRoute<T>(
+        left: offset.dx,
+        top: menuTop,
+        width: size.width,
+        maxHeight: maxHeight,
+        selectedValue: widget.value,
+        options: widget.options,
+      ),
+    );
+    if (!mounted) return;
+    setState(() => _isOpen = false);
+
+    if (picked != null && picked != widget.value) {
+      widget.onChanged?.call(picked);
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final bool isDisabled = widget.onChanged == null || widget.options.isEmpty;
+    final selected = _selectedOption;
+    final bool hasSelection = selected != null;
+
+    return Material(
+      color: isDisabled ? TruAgainUI.mutedSurface : TruAgainUI.surfaceSoft,
+      borderRadius: BorderRadius.circular(12.r),
+      child: InkWell(
+        onTap: isDisabled ? null : _openMenu,
+        borderRadius: BorderRadius.circular(12.r),
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 140),
+          width: double.infinity,
+          padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 12.h),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12.r),
+            border: Border.all(
+              color: _isOpen
+                  ? AppColors.confidenceBlue
+                  : TruAgainUI.border,
+              width: _isOpen ? 1.5 : 1.0,
+            ),
+          ),
+          child: Row(
+            children: [
+              if (hasSelection && selected.badge != null) ...[
+                Container(
+                  width: 32.w,
+                  height: 32.w,
+                  alignment: Alignment.center,
+                  decoration: BoxDecoration(
+                    color: TruAgainUI.blueBg,
+                    borderRadius: BorderRadius.circular(8.r),
+                  ),
+                  child: Text(
+                    selected.badge!,
+                    style: TextStyle(
+                      fontSize: 11.5.sp,
+                      fontWeight: FontWeight.w700,
+                      color: AppColors.confidenceBlue,
+                    ),
+                  ),
+                ),
+                SizedBox(width: 10.w),
+              ] else if (widget.prefixIcon != null) ...[
+                Icon(
+                  widget.prefixIcon,
+                  size: 18.sp,
+                  color: isDisabled
+                      ? TruAgainUI.hint
+                      : TruAgainUI.textSecondary,
+                ),
+                SizedBox(width: 10.w),
+              ],
+              Expanded(
+                child: hasSelection
+                    ? Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            selected.label,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 13.5.sp,
+                              fontWeight: selected.subtitle != null
+                                  ? FontWeight.w700
+                                  : FontWeight.w500,
+                              color: TruAgainUI.textPrimary,
+                            ),
+                          ),
+                          if (selected.subtitle != null) ...[
+                            SizedBox(height: 1.h),
+                            Text(
+                              selected.subtitle!,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                fontSize: 11.5.sp,
+                                color: TruAgainUI.textSecondary,
+                              ),
+                            ),
+                          ],
+                        ],
+                      )
+                    : Text(
+                        widget.hint,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          fontSize: 13.5.sp,
+                          color: TruAgainUI.hint,
+                          fontWeight: FontWeight.w400,
+                        ),
+                      ),
+              ),
+              SizedBox(width: 8.w),
+              AnimatedRotation(
+                turns: _isOpen ? 0.5 : 0.0,
+                duration: const Duration(milliseconds: 160),
+                child: Icon(
+                  Icons.keyboard_arrow_down_rounded,
+                  size: 20.sp,
+                  color: _isOpen
+                      ? AppColors.confidenceBlue
+                      : isDisabled
+                          ? TruAgainUI.hint
+                          : TruAgainUI.textSecondary,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _AnchoredDropdownRoute<T> extends PopupRoute<T> {
+  final double left;
+  final double top;
+  final double width;
+  final double maxHeight;
+  final T? selectedValue;
+  final List<TruAgainDropdownOption<T>> options;
+
+  _AnchoredDropdownRoute({
+    required this.left,
+    required this.top,
+    required this.width,
+    required this.maxHeight,
+    required this.selectedValue,
+    required this.options,
+  });
+
+  @override
+  Color? get barrierColor => Colors.transparent;
+
+  @override
+  bool get barrierDismissible => true;
+
+  @override
+  String? get barrierLabel => 'Dismiss dropdown';
+
+  @override
+  Duration get transitionDuration => const Duration(milliseconds: 150);
+
+  @override
+  Widget buildPage(
+    BuildContext context,
+    Animation<double> animation,
+    Animation<double> secondaryAnimation,
+  ) {
+    final curved = CurvedAnimation(
+      parent: animation,
+      curve: Curves.easeOutCubic,
+      reverseCurve: Curves.easeIn,
+    );
+
+    return Stack(
+      children: [
+        Positioned(
+          left: left,
+          top: top,
+          width: width,
+          child: FadeTransition(
+            opacity: curved,
+            child: ScaleTransition(
+              scale: Tween<double>(begin: 0.96, end: 1.0).animate(curved),
+              alignment: Alignment.topCenter,
+              child: Material(
+                color: Colors.transparent,
+                child: Container(
+                  constraints: BoxConstraints(maxHeight: maxHeight),
+                  clipBehavior: Clip.antiAlias,
+                  decoration: BoxDecoration(
+                    color: Colors.white,
+                    borderRadius: BorderRadius.circular(12.r),
+                    border: Border.all(color: TruAgainUI.border, width: 1),
+                    boxShadow: const [
+                      BoxShadow(
+                        color: Color(0x1F09234B),
+                        blurRadius: 20,
+                        offset: Offset(0, 8),
+                      ),
+                    ],
+                  ),
+                  child: ListView.separated(
+                    padding: EdgeInsets.symmetric(vertical: 6.h),
+                    shrinkWrap: true,
+                    physics: const ClampingScrollPhysics(),
+                    itemCount: options.length,
+                    separatorBuilder: (_, __) => Divider(
+                      height: 1,
+                      thickness: 1,
+                      color: TruAgainUI.mutedSurface,
+                    ),
+                    itemBuilder: (context, index) {
+                      final option = options[index];
+                      final isSelected = option.value == selectedValue;
+
+                      return Material(
+                        color: isSelected ? TruAgainUI.blueBg : Colors.white,
+                        child: InkWell(
+                          onTap: () => Navigator.of(context).pop(option.value),
+                          child: Padding(
+                            padding: EdgeInsets.symmetric(
+                              horizontal: 14.w,
+                              vertical: 11.h,
+                            ),
+                            child: Row(
+                              children: [
+                                if (option.badge != null) ...[
+                                  Container(
+                                    width: 34.w,
+                                    height: 34.w,
+                                    alignment: Alignment.center,
+                                    decoration: BoxDecoration(
+                                      color: isSelected
+                                          ? AppColors.confidenceBlue
+                                          : AppColors.trustNavy,
+                                      borderRadius: BorderRadius.circular(9.r),
+                                    ),
+                                    child: Text(
+                                      option.badge!,
+                                      style: TextStyle(
+                                        fontSize: 11.5.sp,
+                                        fontWeight: FontWeight.w700,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ),
+                                  SizedBox(width: 11.w),
+                                ],
+                                Expanded(
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        option.label,
+                                        maxLines: 3,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          fontSize: 13.sp,
+                                          height: 1.35,
+                                          fontWeight: isSelected
+                                              ? FontWeight.w700
+                                              : FontWeight.w500,
+                                          color: isSelected
+                                              ? AppColors.confidenceBlue
+                                              : TruAgainUI.textPrimary,
+                                        ),
+                                      ),
+                                      if (option.subtitle != null) ...[
+                                        SizedBox(height: 2.h),
+                                        Text(
+                                          option.subtitle!,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            fontSize: 11.5.sp,
+                                            color: TruAgainUI.textSecondary,
+                                          ),
+                                        ),
+                                      ],
+                                    ],
+                                  ),
+                                ),
+                                if (isSelected) ...[
+                                  SizedBox(width: 10.w),
+                                  Icon(
+                                    Icons.check_rounded,
+                                    size: 18.sp,
+                                    color: AppColors.confidenceBlue,
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
+    );
+  }
+}

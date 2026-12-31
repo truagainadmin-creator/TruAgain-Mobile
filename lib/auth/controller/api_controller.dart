@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:convert';
 import 'dart:developer';
+import 'package:flutter/foundation.dart';
 import 'package:truagain/common/app_message.dart';
 import 'package:http/http.dart' as http;
 import 'package:firebase_auth/firebase_auth.dart';
@@ -9,22 +11,43 @@ import '../../dean_office/model/credit_report_model.dart';
 
 class APIController extends GetxController {
   static const String baseUrl = 'https://us-central1-truagain-54d2b.cloudfunctions.net/api';
+  static const Duration _requestTimeout = Duration(seconds: 60);
 
-  Future<String?> getAuthToken() async {
+  String? lastErrorMessage;
+
+  Future<String?> getAuthToken({bool forceRefresh = false}) async {
     try {
       // Try to get token from Firebase Auth current user first
       final user = FirebaseAuth.instance.currentUser;
       if (user != null) {
-        return await user.getIdToken();
+        return await user.getIdToken(forceRefresh);
       }
 
       // Fallback to SharedPreferences
       final prefs = await SharedPreferences.getInstance();
       return prefs.getString('authToken');
     } catch (e) {
+      debugPrint('APIController: Error getting auth token: $e');
       log('Error getting auth token: $e');
       return null;
     }
+  }
+
+  void _recordError(String message, {bool showSnackbar = true}) {
+    lastErrorMessage = message;
+    if (showSnackbar) {
+      showAppMessage('Error', message, isError: true);
+    }
+  }
+
+  String _formatExceptionError(Object e) {
+    if (e is TimeoutException || e.toString().toLowerCase().contains('timeout')) {
+      return 'Request timed out. Please try again.';
+    }
+    if (e.toString().contains('SocketException')) {
+      return 'Network error. Please check your internet connection.';
+    }
+    return 'Request error: $e';
   }
 
   Future<CreditReportResponse?> getReportIssues(String text) async {
@@ -93,31 +116,54 @@ class APIController extends GetxController {
   /// The reason the server gave for refusing a request, if it sent one.
   String? _serverMessage(String responseBody) {
     try {
-      final message = (jsonDecode(responseBody) as Map<String, dynamic>)['error'];
-      return message is String && message.isNotEmpty ? message : null;
+      final decoded = jsonDecode(responseBody) as Map<String, dynamic>;
+      final message = decoded['error'] ?? decoded['message'];
+      final details = decoded['details'];
+      if (message is String && message.isNotEmpty) {
+        if (details is String && details.isNotEmpty && details != message) {
+          return '$message ($details)';
+        }
+        return message;
+      }
+      return null;
     } catch (_) {
       return null;
     }
   }
 
-  void _handleHttpError(int statusCode, String responseBody) {
+  void _handleHttpError(
+    int statusCode,
+    String responseBody, {
+    bool showSnackbar = true,
+  }) {
+    final serverMsg = _serverMessage(responseBody);
+    debugPrint('APIController HTTP $statusCode: $responseBody');
+    String message;
     switch (statusCode) {
       case 401:
-        showAppMessage('Error', 'Authentication failed. Please login again.', isError: true);
+        message = serverMsg ?? 'Authentication failed. Please login again.';
+        break;
+      case 403:
+        message = serverMsg ?? 'Session expired or unauthorized. Please login again.';
         break;
       case 400:
-        showAppMessage('Error', _serverMessage(responseBody) ?? 'Invalid request. Please check your input.', isError: true);
+        message = serverMsg ?? 'Invalid request. Please check your input.';
         break;
       case 500:
-        showAppMessage('Error', 'Server error. Please try again later.', isError: true);
+        message = serverMsg != null
+            ? 'Server error (500): $serverMsg'
+            : 'Server error (500). Please try again later.';
         break;
       case 404:
-        showAppMessage('Error', 'Service not found. Please try again later.', isError: true);
+        message = 'Service endpoint not found (404).';
         break;
       default:
-        showAppMessage('Error', 'Request failed with status: $statusCode', isError: true);
+        message = serverMsg != null
+            ? 'Request failed ($statusCode): $serverMsg'
+            : 'Request failed with status: $statusCode';
         break;
     }
+    _recordError(message, showSnackbar: showSnackbar);
   }
 
   // Get credit report JSON from SharedPreferences
@@ -148,13 +194,18 @@ class APIController extends GetxController {
     required Map<String, dynamic> user,
     int round = 1,
     bool isFinal = false,
+    bool showErrorSnackbar = true,
   }) async {
+    lastErrorMessage = null;
     try {
       // Get authentication token
-      final token = await getAuthToken();
+      var token = await getAuthToken();
 
       if (token == null || token.isEmpty) {
-        showAppMessage('Error', 'Authentication required. Please login again.', isError: true);
+        _recordError(
+          'Authentication required. Please login again.',
+          showSnackbar: showErrorSnackbar,
+        );
         return null;
       }
 
@@ -166,46 +217,66 @@ class APIController extends GetxController {
         'final': isFinal,
       };
 
-      // Prepare headers
-      final headers = {
-        'Content-Type': 'application/json',
-        'Authorization': 'Bearer $token',
-      };
-
       // Build the URL
       final url = Uri.parse('$baseUrl/generate-credit-report');
-
+      debugPrint('API Request: POST $url (accounts=${accounts.length}, round=$round, final=$isFinal)');
       log('API Request: POST ${url.toString()}');
 
-      // Make the API call
-      final response = await http.post(
-        url,
-        headers: headers,
-        body: jsonEncode(requestData),
-      );
+      Future<http.Response> sendPost(String authToken) {
+        return http
+            .post(
+              url,
+              headers: {
+                'Content-Type': 'application/json',
+                'Authorization': 'Bearer $authToken',
+              },
+              body: jsonEncode(requestData),
+            )
+            .timeout(_requestTimeout);
+      }
 
+      var response = await sendPost(token);
+
+      // Refresh token once if the backend rejects a stale Firebase ID token.
+      if ((response.statusCode == 401 || response.statusCode == 403) &&
+          FirebaseAuth.instance.currentUser != null) {
+        final refreshedToken = await getAuthToken(forceRefresh: true);
+        if (refreshedToken != null && refreshedToken.isNotEmpty) {
+          response = await sendPost(refreshedToken);
+        }
+      }
+
+      debugPrint('API Response: ${response.statusCode} ${response.reasonPhrase}');
       log('API Response: ${response.statusCode} ${response.reasonPhrase}');
 
-      if (response.statusCode == 201) {
+      if (response.statusCode == 201 || response.statusCode == 200) {
         log('Dispute letter generated successfully');
         final responseData = jsonDecode(response.body) as Map<String, dynamic>;
-        return responseData['response'] as String?;
+        final letter = responseData['response'] as String?;
+        if (letter == null || letter.trim().isEmpty) {
+          _recordError(
+            'The server returned an empty dispute letter.',
+            showSnackbar: showErrorSnackbar,
+          );
+          return null;
+        }
+        return letter;
       } else {
         log('Failed to generate dispute letter: ${response.statusCode}');
-        _handleHttpError(response.statusCode, response.body);
+        _handleHttpError(
+          response.statusCode,
+          response.body,
+          showSnackbar: showErrorSnackbar,
+        );
         return null;
       }
     } catch (e) {
+      debugPrint('Error in generateDisputeLetter: $e');
       log('Error in generateDisputeLetter: $e');
-
-      if (e.toString().contains('timeout')) {
-        showAppMessage('Error', 'Request timeout. Please try again.', isError: true);
-      } else if (e.toString().contains('SocketException')) {
-        showAppMessage('Error', 'Network error. Please check your connection.', isError: true);
-      } else {
-        showAppMessage('Error', 'An unexpected error occurred', isError: true);
-      }
-
+      _recordError(
+        _formatExceptionError(e),
+        showSnackbar: showErrorSnackbar,
+      );
       return null;
     }
   }

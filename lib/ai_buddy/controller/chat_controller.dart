@@ -37,6 +37,27 @@ class ChatController extends GetxController {
 
   RxBool isLoadingChatResponse = false.obs;
 
+  StreamSubscription<User?>? _authSubscription;
+
+  // This controller can stay in memory after logout, so the next member must
+  // not see these chats.
+  @override
+  void onInit() {
+    super.onInit();
+    _authSubscription = FirebaseAuth.instance.authStateChanges().listen((user) {
+      if (user != null) return;
+      messages.clear();
+      previousChat.clear();
+      selectedChat.value = '';
+    });
+  }
+
+  @override
+  void onClose() {
+    _authSubscription?.cancel();
+    super.onClose();
+  }
+
   Future<void> savePersistentLoadingState(String key, bool isLoading) async {
     await localStorageController.saveLoading(key, isLoading);
   }

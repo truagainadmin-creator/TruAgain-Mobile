@@ -41,14 +41,20 @@ class _UploadDocumentScreenState extends State<UploadDocumentScreen> {
   final List<Map<String, String>> _bureaus = [
     {
       'name': 'Equifax',
+      'code': 'EQ',
+      'summary': 'P.O. Box 740256 • Atlanta, GA',
       'address': 'Equifax Information Services LLC\nP.O. Box 740256\nAtlanta, GA 30374-0256\nUSA',
     },
     {
       'name': 'Experian',
+      'code': 'EX',
+      'summary': 'P.O. Box 4500 • Allen, TX',
       'address': 'Experian\nP.O. Box 4500\nAllen, TX 75013\nUSA',
     },
     {
       'name': 'TransUnion',
+      'code': 'TU',
+      'summary': 'P.O. Box 2000 • Chester, PA',
       'address': 'TransUnion Consumer Solutions\nP.O. Box 2000\nChester, PA 19016-2000\nUSA',
     },
   ];
@@ -332,49 +338,25 @@ class _UploadDocumentScreenState extends State<UploadDocumentScreen> {
                   ),
                   SizedBox(height: 16.h),
                   const TruAgainFieldLabel('Select Credit Bureau *'),
-                  Container(
-                    width: double.infinity,
-                    padding: EdgeInsets.symmetric(horizontal: 12.w),
-                    decoration: BoxDecoration(
-                      color: TruAgainUI.surfaceSoft,
-                      border: Border.all(color: TruAgainUI.border),
-                      borderRadius: BorderRadius.circular(12.r),
-                    ),
-                    child: DropdownButtonHideUnderline(
-                      child: DropdownButton<String>(
-                        value: _selectedBureau,
-                        hint: Text(
-                          'Select a credit bureau',
-                          style: TextStyle(
-                            fontSize: 14.sp,
-                            color: TruAgainUI.hint,
+                  TruAgainDropdown<String>(
+                    value: _selectedBureau,
+                    hint: 'Select a credit bureau',
+                    prefixIcon: Icons.account_balance_outlined,
+                    options: _bureaus
+                        .map(
+                          (bureau) => TruAgainDropdownOption<String>(
+                            value: bureau['name']!,
+                            label: bureau['name']!,
+                            badge: bureau['code'],
+                            subtitle: bureau['summary'],
                           ),
-                        ),
-                        isExpanded: true,
-                        icon: Icon(
-                          Icons.keyboard_arrow_down_rounded,
-                          color: TruAgainUI.textSecondary,
-                        ),
-                        items: _bureaus.map((bureau) {
-                          return DropdownMenuItem<String>(
-                            value: bureau['name'],
-                            child: Text(
-                              bureau['name']!,
-                              style: TextStyle(
-                                fontSize: 14.sp,
-                                fontWeight: FontWeight.w600,
-                                color: TruAgainUI.textPrimary,
-                              ),
-                            ),
-                          );
-                        }).toList(),
-                        onChanged: (value) {
-                          setState(() {
-                            _selectedBureau = value;
-                          });
-                        },
-                      ),
-                    ),
+                        )
+                        .toList(),
+                    onChanged: (value) {
+                      setState(() {
+                        _selectedBureau = value;
+                      });
+                    },
                   ),
                 ],
               ),

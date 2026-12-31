@@ -1,11 +1,9 @@
-import 'dart:ui';
-
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:truagain/constants/colors.dart';
 
-/// Reusable cached network image with an animated shimmer placeholder
-/// and a smooth blur-to-sharp entrance transition once loaded.
+/// Reusable cached network image with a subtle neutral placeholder
+/// and a crisp crossfade once loaded.
 class TruAgainNetworkImage extends StatefulWidget {
   final String imageUrl;
   final double? width;
@@ -36,64 +34,60 @@ class TruAgainNetworkImage extends StatefulWidget {
 
 class _TruAgainNetworkImageState extends State<TruAgainNetworkImage>
     with SingleTickerProviderStateMixin {
-  late final AnimationController _shimmerController;
-  bool _isLoaded = false;
+  AnimationController? _pulseController;
+
+  AnimationController _ensurePulseController() {
+    return _pulseController ??= AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 900),
+    );
+  }
 
   @override
   void initState() {
     super.initState();
-    _shimmerController = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 1200),
-    );
+    final controller = _ensurePulseController();
     if (widget.imageUrl.trim().isNotEmpty) {
-      _shimmerController.repeat();
+      controller.repeat(reverse: true);
     }
   }
 
   @override
   void didUpdateWidget(covariant TruAgainNetworkImage oldWidget) {
     super.didUpdateWidget(oldWidget);
+    final controller = _ensurePulseController();
     if (oldWidget.imageUrl != widget.imageUrl) {
-      _isLoaded = false;
       if (widget.imageUrl.trim().isEmpty) {
-        _shimmerController.stop();
-      } else if (!_shimmerController.isAnimating) {
-        _shimmerController.repeat();
+        controller.stop();
+      } else if (!controller.isAnimating) {
+        controller.repeat(reverse: true);
       }
     }
   }
 
   @override
   void dispose() {
-    _shimmerController.dispose();
+    _pulseController?.dispose();
     super.dispose();
   }
 
-  Widget _buildShimmerBox() {
-    final baseColor =
-        widget.backgroundColor ?? AppColors.trustNavy.withValues(alpha: 0.06);
-    final highlightColor = AppColors.confidenceBlue.withValues(alpha: 0.14);
+  Widget _buildPlaceholder() {
+    final controller = _ensurePulseController();
+    if (!controller.isAnimating && widget.imageUrl.trim().isNotEmpty) {
+      controller.repeat(reverse: true);
+    }
+    final baseColor = widget.backgroundColor ?? const Color(0xFFF1F5F9);
+    final softColor = Color.lerp(baseColor, Colors.white, 0.55) ??
+        const Color(0xFFF8FAFC);
 
     return AnimatedBuilder(
-      animation: _shimmerController,
+      animation: controller,
       builder: (context, _) {
-        final slide = _shimmerController.value * 2 - 1;
+        final t = Curves.easeInOut.transform(controller.value);
         return Container(
           width: widget.width,
           height: widget.height,
-          decoration: BoxDecoration(
-            color: baseColor,
-            gradient: LinearGradient(
-              begin: Alignment(-1.2 + slide, -0.3),
-              end: Alignment(1.2 + slide, 0.3),
-              colors: [
-                baseColor,
-                highlightColor,
-                baseColor,
-              ],
-            ),
-          ),
+          color: Color.lerp(baseColor, softColor, t),
         );
       },
     );
@@ -129,47 +123,11 @@ class _TruAgainNetworkImageState extends State<TruAgainNetworkImage>
         fit: widget.fit,
         alignment: widget.alignment,
         memCacheWidth: widget.memCacheWidth,
-        fadeInDuration: const Duration(milliseconds: 280),
-        fadeOutDuration: const Duration(milliseconds: 160),
-        placeholder: (context, _) => _buildShimmerBox(),
+        fadeInDuration: const Duration(milliseconds: 160),
+        fadeInCurve: Curves.easeOut,
+        fadeOutDuration: const Duration(milliseconds: 120),
+        placeholder: (context, _) => _buildPlaceholder(),
         errorWidget: (context, _, __) => _buildFallback(),
-        imageBuilder: (context, imageProvider) {
-          if (!_isLoaded) {
-            WidgetsBinding.instance.addPostFrameCallback((_) {
-              if (mounted && !_isLoaded) {
-                _shimmerController.stop();
-                setState(() => _isLoaded = true);
-              }
-            });
-          }
-
-          return TweenAnimationBuilder<double>(
-            tween: Tween<double>(
-              begin: _isLoaded ? 0.0 : 8.0,
-              end: _isLoaded ? 0.0 : 4.0,
-            ),
-            duration: const Duration(milliseconds: 260),
-            curve: Curves.easeOut,
-            builder: (context, blurSigma, child) {
-              if (blurSigma <= 0.05) return child!;
-              return ImageFiltered(
-                imageFilter: ImageFilter.blur(
-                  sigmaX: blurSigma,
-                  sigmaY: blurSigma,
-                  tileMode: TileMode.clamp,
-                ),
-                child: child,
-              );
-            },
-            child: Image(
-              image: imageProvider,
-              width: widget.width,
-              height: widget.height,
-              fit: widget.fit,
-              alignment: widget.alignment,
-            ),
-          );
-        },
       );
     }
 

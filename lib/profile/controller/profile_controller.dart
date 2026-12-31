@@ -1,5 +1,6 @@
 // lib/profile/controller/profile_controller.dart
 
+import 'dart:async';
 import 'dart:convert';
 import 'dart:developer';
 import 'dart:io';
@@ -27,10 +28,23 @@ class ProfileController extends GetxController {
   var isLoading = false.obs;
   var otpVerified = false.obs;
 
+  StreamSubscription<User?>? _authSubscription;
+
+  // This controller stays in memory after logout, so the last member's profile
+  // is cleared here and the next member's profile is loaded on every login.
   @override
   void onInit() {
     super.onInit();
-    fetchUser();
+    _authSubscription = _auth.authStateChanges().listen((user) {
+      if (userModel.value?.id != user?.uid) userModel.value = null;
+      if (user != null) fetchUser();
+    });
+  }
+
+  @override
+  void onClose() {
+    _authSubscription?.cancel();
+    super.onClose();
   }
 
   /// Fetch current user data from Firestore and set isEmailVerified
@@ -53,6 +67,8 @@ class ProfileController extends GetxController {
         final profile = UserModel.fromMap(data, documentId: userDoc.id);
         final savedSSN = await PrivateIdentityService.loadSSN(uid);
         if (savedSSN != null) profile.SSN = savedSSN;
+        // The member may have logged out while this was loading
+        if (_auth.currentUser?.uid != uid) return;
         userModel.value = profile;
 
         // Force update observers
