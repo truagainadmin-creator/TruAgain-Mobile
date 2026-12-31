@@ -888,25 +888,138 @@ Future<bool> showTruAgainConfirm(
   required String title,
   required String message,
   required String confirmLabel,
+  IconData icon = Icons.warning_amber_rounded,
+  String eyebrowText = 'Confirmation',
+  bool isDanger = true,
 }) async {
+  final Color accentColor =
+      isDanger ? TruAgainUI.danger : AppColors.confidenceBlue;
+  final Color accentBg = isDanger ? TruAgainUI.dangerBg : TruAgainUI.blueBg;
+  final Color accentBorder =
+      isDanger ? TruAgainUI.dangerBorder : const Color(0xFFBFDBFE);
+
   final confirmed = await showDialog<bool>(
     context: context,
-    builder: (dialogContext) => AlertDialog(
-      title: Text(title),
-      content: Text(message),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(dialogContext).pop(false),
-          child: const Text('Cancel'),
-        ),
-        TextButton(
-          onPressed: () => Navigator.of(dialogContext).pop(true),
-          child: Text(
-            confirmLabel,
-            style: const TextStyle(color: TruAgainUI.danger),
+    builder: (dialogContext) => Dialog(
+      backgroundColor: Colors.white,
+      surfaceTintColor: Colors.transparent,
+      insetPadding: EdgeInsets.symmetric(horizontal: 24.w, vertical: 24.h),
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(18.r),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          TruAgainSheetHeader(
+            eyebrowIcon: icon,
+            eyebrowText: eyebrowText,
+            title: title,
+            onClose: () => Navigator.of(dialogContext).pop(false),
           ),
-        ),
-      ],
+          Padding(
+            padding: EdgeInsets.all(18.w),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Container(
+                  width: double.infinity,
+                  padding: EdgeInsets.all(13.w),
+                  decoration: BoxDecoration(
+                    color: TruAgainUI.surfaceSoft,
+                    borderRadius: BorderRadius.circular(12.r),
+                    border: Border.all(color: TruAgainUI.border),
+                  ),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Container(
+                        width: 34.w,
+                        height: 34.w,
+                        decoration: BoxDecoration(
+                          color: accentBg,
+                          borderRadius: BorderRadius.circular(9.r),
+                          border: Border.all(color: accentBorder, width: 1),
+                        ),
+                        child: Icon(
+                          icon,
+                          size: 17.sp,
+                          color: accentColor,
+                        ),
+                      ),
+                      SizedBox(width: 11.w),
+                      Expanded(
+                        child: Text(
+                          message,
+                          style: TextStyle(
+                            fontSize: 13.5.sp,
+                            color: TruAgainUI.textBody,
+                            height: 1.4,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                SizedBox(height: 18.h),
+                Row(
+                  children: [
+                    Expanded(
+                      child: SizedBox(
+                        height: 44.h,
+                        child: OutlinedButton(
+                          onPressed: () =>
+                              Navigator.of(dialogContext).pop(false),
+                          style: OutlinedButton.styleFrom(
+                            foregroundColor: TruAgainUI.textPrimary,
+                            side: const BorderSide(color: TruAgainUI.border),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(11.r),
+                            ),
+                          ),
+                          child: Text(
+                            'Cancel',
+                            style: TextStyle(
+                              fontSize: 14.sp,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    SizedBox(width: 10.w),
+                    Expanded(
+                      child: SizedBox(
+                        height: 44.h,
+                        child: ElevatedButton(
+                          onPressed: () =>
+                              Navigator.of(dialogContext).pop(true),
+                          style: ElevatedButton.styleFrom(
+                            backgroundColor: accentColor,
+                            foregroundColor: Colors.white,
+                            elevation: 0,
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(11.r),
+                            ),
+                          ),
+                          child: Text(
+                            confirmLabel,
+                            style: TextStyle(
+                              fontSize: 14.sp,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
     ),
   );
   return confirmed ?? false;
@@ -918,6 +1031,9 @@ Future<bool> confirmLogout(BuildContext context) => showTruAgainConfirm(
       title: 'Log out?',
       message: 'You will need to log in again to use TruAgain.',
       confirmLabel: 'Log out',
+      icon: Icons.logout_rounded,
+      eyebrowText: 'Account Session',
+      isDanger: true,
     );
 
 /// Option model for [TruAgainDropdown].
