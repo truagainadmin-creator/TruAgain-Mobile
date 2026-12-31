@@ -1,3 +1,4 @@
+import 'package:truagain/common/app_message.dart';
 import 'package:truagain/constants/business_info.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
@@ -68,12 +69,7 @@ Future<void> _handleReferralLink(String referralCode) async {
       await prefs.setString('pending_referral_code', referralCode);
 
       // Show success message
-      Get.snackbar(
-        'Referral Code Received',
-        'Referral code $referralCode has been saved!',
-        backgroundColor: Colors.green,
-        colorText: Colors.white,
-      );
+      showAppMessage('Referral Code Received', 'Referral code $referralCode has been saved!');
     } else {
       // Store referral code for deferred processing
       await deferredDeepLinkHandler("referral:$referralCode", false);
@@ -83,11 +79,6 @@ Future<void> _handleReferralLink(String referralCode) async {
     }
   } catch (e) {
     print('Error processing referral link: $e');
-    Get.snackbar(
-      'Error',
-      'Failed to process referral code',
-      backgroundColor: Colors.red,
-      colorText: Colors.white,
-    );
+    showAppMessage('Error', 'Failed to process referral code', isError: true);
   }
 }

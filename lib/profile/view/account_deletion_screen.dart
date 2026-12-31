@@ -103,13 +103,16 @@ class _AccountDeletionScreenState extends State<AccountDeletionScreen> {
                         ),
                         SizedBox(height: 10.h),
                         _buildBulletPoint(
-                          'All your personal information will be permanently deleted',
+                          'Your profile, photos and chats will be permanently deleted',
                         ),
                         _buildBulletPoint(
                           'Your posts, comments, and other content will be removed',
                         ),
                         _buildBulletPoint(
                           'You will lose access to any purchases or subscriptions',
+                        ),
+                        _buildBulletPoint(
+                          'We keep your signed agreement, signature and dispute letters as records',
                         ),
                         _buildBulletPoint(
                           'You will not be able to recover your account',
@@ -159,7 +162,7 @@ class _AccountDeletionScreenState extends State<AccountDeletionScreen> {
                                 SizedBox(width: 10.w),
                                 Expanded(
                                   child: Text(
-                                    'I understand that deleting my account will permanently remove all my data',
+                                    'I understand that deleting my account will permanently remove my data',
                                     style: TextStyle(
                                       fontSize: 13.sp,
                                       color: TruAgainUI.textBody,
@@ -316,7 +319,7 @@ class _AccountDeletionScreenState extends State<AccountDeletionScreen> {
       builder: (context) => AlertDialog(
         title: const Text('Are you absolutely sure?'),
         content: const Text(
-          'This action is permanent and cannot be undone. All your data will be permanently deleted.'
+          'This action is permanent and cannot be undone. Your data will be permanently deleted.'
         ),
         actions: [
           TextButton(

@@ -843,12 +843,14 @@ class _CombinedSignUpScreenState extends State<CombinedSignUpScreen> {
                               children: [
                                 Row(
                                   children: [
-                                    Text(
-                                      'Membership Agreement',
-                                      style: TextStyle(
-                                        fontSize: 14.sp,
-                                        fontWeight: FontWeight.w600,
-                                        color: const Color(0xFF111827),
+                                    Flexible(
+                                      child: Text(
+                                        'Membership Agreement',
+                                        style: TextStyle(
+                                          fontSize: 14.sp,
+                                          fontWeight: FontWeight.w600,
+                                          color: const Color(0xFF111827),
+                                        ),
                                       ),
                                     ),
                                     SizedBox(width: 8.w),

@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:developer';
+import 'package:truagain/common/app_message.dart';
 import 'package:http/http.dart' as http;
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:get/get.dart';
@@ -32,7 +33,7 @@ class APIController extends GetxController {
       final token = await getAuthToken();
 
       if (token == null || token.isEmpty) {
-        Get.snackbar('Error', 'Authentication required. Please login again.');
+        showAppMessage('Error', 'Authentication required. Please login again.', isError: true);
         return null;
       }
 
@@ -51,7 +52,6 @@ class APIController extends GetxController {
       final url = Uri.parse('$baseUrl/get-credit-issues');
 
       log('API Request: POST ${url.toString()}');
-      log('Request Data: ${jsonEncode(requestData)}');
 
       // Make the API call
       final response = await http.post(
@@ -61,23 +61,13 @@ class APIController extends GetxController {
       );
 
       log('API Response: ${response.statusCode} ${response.reasonPhrase}');
-      log('Response Body: ${response.body}');
 
       if (response.statusCode == 200) {
         log('Credit issues retrieved successfully');
         final responseData = jsonDecode(response.body) as Map<String, dynamic>;
 
-        // Save the JSON response to SharedPreferences
-        await _saveCreditReportToSharedPrefs(response.body);
-
         // Parse response using the model
         final creditReport = CreditReportResponse.fromJson(responseData);
-
-        // Log only the scores (as requested)
-        log('Credit Scores: ${creditReport.result.scores.toString()}');
-
-        // Optional: Use helper method for detailed logging
-        logCreditReportDetails(creditReport);
 
         return creditReport;
       } else {
@@ -89,13 +79,23 @@ class APIController extends GetxController {
       log('Error in getReportIssues: $e');
 
       if (e.toString().contains('timeout')) {
-        Get.snackbar('Error', 'Request timeout. Please try again.');
+        showAppMessage('Error', 'Request timeout. Please try again.', isError: true);
       } else if (e.toString().contains('SocketException')) {
-        Get.snackbar('Error', 'Network error. Please check your connection.');
+        showAppMessage('Error', 'Network error. Please check your connection.', isError: true);
       } else {
-        Get.snackbar('Error', 'An unexpected error occurred');
+        showAppMessage('Error', 'An unexpected error occurred', isError: true);
       }
 
+      return null;
+    }
+  }
+
+  /// The reason the server gave for refusing a request, if it sent one.
+  String? _serverMessage(String responseBody) {
+    try {
+      final message = (jsonDecode(responseBody) as Map<String, dynamic>)['error'];
+      return message is String && message.isNotEmpty ? message : null;
+    } catch (_) {
       return null;
     }
   }
@@ -103,58 +103,20 @@ class APIController extends GetxController {
   void _handleHttpError(int statusCode, String responseBody) {
     switch (statusCode) {
       case 401:
-        Get.snackbar('Error', 'Authentication failed. Please login again.');
+        showAppMessage('Error', 'Authentication failed. Please login again.', isError: true);
         break;
       case 400:
-        Get.snackbar('Error', 'Invalid request. Please check your input.');
+        showAppMessage('Error', _serverMessage(responseBody) ?? 'Invalid request. Please check your input.', isError: true);
         break;
       case 500:
-        Get.snackbar('Error', 'Server error. Please try again later.');
+        showAppMessage('Error', 'Server error. Please try again later.', isError: true);
         break;
       case 404:
-        Get.snackbar('Error', 'Service not found. Please try again later.');
+        showAppMessage('Error', 'Service not found. Please try again later.', isError: true);
         break;
       default:
-        Get.snackbar('Error', 'Request failed with status: $statusCode');
+        showAppMessage('Error', 'Request failed with status: $statusCode', isError: true);
         break;
-    }
-  }
-
-  // Helper method to demonstrate usage of the credit report model
-  void logCreditReportDetails(CreditReportResponse creditReport) {
-    final scores = creditReport.result.scores;
-
-    // Log individual scores
-    log('=== CREDIT SCORES ===');
-    log('Experian Score: ${scores.experianScore ?? "N/A"}');
-    log('Equifax Score: ${scores.equifaxScore ?? "N/A"}');
-    log('TransUnion Score: ${scores.transunionScore ?? "N/A"}');
-
-    // Log total issues count
-    final issues = creditReport.result.issues;
-    log('=== ISSUES SUMMARY ===');
-    log('TransUnion Issues: ${issues.transunionIssues.length}');
-    log('Experian Issues: ${issues.experianIssues.length}');
-    log('Equifax Issues: ${issues.equifaxIssues.length}');
-
-    // Log high severity issues count
-    final highSeverityIssues = [
-      ...issues.transunionIssues,
-      ...issues.experianIssues,
-      ...issues.equifaxIssues,
-    ].where((issue) => issue.severity == 'High').length;
-
-    log('High Severity Issues: $highSeverityIssues');
-  }
-
-  // Save credit report JSON to SharedPreferences
-  Future<void> _saveCreditReportToSharedPrefs(String jsonResponse) async {
-    try {
-      final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('credit_report_json', jsonResponse);
-      log('Credit report JSON saved to SharedPreferences');
-    } catch (e) {
-      log('Error saving credit report to SharedPreferences: $e');
     }
   }
 
@@ -192,7 +154,7 @@ class APIController extends GetxController {
       final token = await getAuthToken();
 
       if (token == null || token.isEmpty) {
-        Get.snackbar('Error', 'Authentication required. Please login again.');
+        showAppMessage('Error', 'Authentication required. Please login again.', isError: true);
         return null;
       }
 
@@ -214,7 +176,6 @@ class APIController extends GetxController {
       final url = Uri.parse('$baseUrl/generate-credit-report');
 
       log('API Request: POST ${url.toString()}');
-      log('Request Data: ${jsonEncode(requestData)}');
 
       // Make the API call
       final response = await http.post(
@@ -224,7 +185,6 @@ class APIController extends GetxController {
       );
 
       log('API Response: ${response.statusCode} ${response.reasonPhrase}');
-      log('Response Body: ${response.body}');
 
       if (response.statusCode == 201) {
         log('Dispute letter generated successfully');
@@ -239,11 +199,11 @@ class APIController extends GetxController {
       log('Error in generateDisputeLetter: $e');
 
       if (e.toString().contains('timeout')) {
-        Get.snackbar('Error', 'Request timeout. Please try again.');
+        showAppMessage('Error', 'Request timeout. Please try again.', isError: true);
       } else if (e.toString().contains('SocketException')) {
-        Get.snackbar('Error', 'Network error. Please check your connection.');
+        showAppMessage('Error', 'Network error. Please check your connection.', isError: true);
       } else {
-        Get.snackbar('Error', 'An unexpected error occurred');
+        showAppMessage('Error', 'An unexpected error occurred', isError: true);
       }
 
       return null;

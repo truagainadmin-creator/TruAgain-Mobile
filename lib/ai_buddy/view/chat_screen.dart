@@ -577,7 +577,6 @@ class _ChatScreenState extends State<ChatScreen> {
         appBar: TruAgainAppBar(
           title: 'The Wizard AI',
           backgroundColor: Colors.white,
-          showBackButton: Navigator.canPop(context),
           showBottomDivider: true,
           actions: [
             _buildHeaderActionButton(

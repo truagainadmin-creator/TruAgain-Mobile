@@ -31,7 +31,7 @@ class PostsFeed extends StatefulWidget {
 class _PostsFeedState extends State<PostsFeed> {
   final PostsContoller postsController = Get.find<PostsContoller>();
   late final Stream<List<PostModel>> _postsStream;
-  late final Stream<List<UserModel>>? _usersStream;
+  late final Stream<List<UserModel>> _usersStream;
 
   @override
   void initState() {

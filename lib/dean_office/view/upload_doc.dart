@@ -13,13 +13,14 @@ import 'package:path_provider/path_provider.dart';
 import 'package:truagain/common/custom_loading_indicator.dart';
 import 'package:truagain/common/tru_again_ui.dart';
 import 'package:truagain/dean_office/controller/dispute_controller.dart';
+import 'package:truagain/profile/controller/profile_controller.dart';
 import '../../constants/colors.dart';
-import '../model/post_grid_model.dart';
-import 'package:get/get_connect/http/src/multipart/form_data.dart'
-    as get_form_data; // Alias GetX FormData import
 
 class UploadDocumentScreen extends StatefulWidget {
-  const UploadDocumentScreen({super.key});
+  /// The finished letter, when the member comes from the letter screen.
+  final File? letter;
+
+  const UploadDocumentScreen({super.key, this.letter});
 
   @override
   _UploadDocumentScreenState createState() => _UploadDocumentScreenState();
@@ -28,7 +29,6 @@ class UploadDocumentScreen extends StatefulWidget {
 class _UploadDocumentScreenState extends State<UploadDocumentScreen> {
   List<UploadFile> files = [];
   bool isUploading = false;
-  String? _disputeText;
   List<File> _selectedFiles = [];
   bool _isLoading = false;
   String? _responseMessage;
@@ -52,6 +52,23 @@ class _UploadDocumentScreenState extends State<UploadDocumentScreen> {
       'address': 'TransUnion Consumer Solutions\nP.O. Box 2000\nChester, PA 19016-2000\nUSA',
     },
   ];
+
+  @override
+  void initState() {
+    super.initState();
+    final letter = widget.letter;
+    if (letter == null) return;
+    files.add(UploadFile(
+      file: PlatformFile(
+        name: letter.uri.pathSegments.last,
+        path: letter.path,
+        size: letter.lengthSync(),
+      ),
+    ));
+    _selectedFiles.add(letter);
+    _titleController.text = 'Dispute of inaccurate credit report information';
+    _descriptionController.text = 'Please see the attached dispute letter.';
+  }
 
   Future<void> _pickFiles() async {
     try {
@@ -181,8 +198,24 @@ class _UploadDocumentScreenState extends State<UploadDocumentScreen> {
     });
 
     try {
+      final profileController = Get.put(ProfileController());
+      if (profileController.userModel.value == null) {
+        await profileController.fetchUser();
+      }
+      final memberName = profileController.userModel.value?.name.trim() ?? '';
+      if (memberName.isEmpty) {
+        if (mounted) {
+          showTruAgainSnack(
+            context,
+            'Please add your full name in your profile first.',
+            isError: true,
+          );
+        }
+        return;
+      }
+
       final letterContent = 'Dear Credit Bureau,\n\n'
-          '${_titleController.text}\n\n${_descriptionController.text}\n\nSincerely,\nJohn Doe';
+          '${_titleController.text}\n\n${_descriptionController.text}\n\nSincerely,\n$memberName';
 
       final selectedBureauAddress = _bureaus
           .firstWhere((bureau) => bureau['name'] == _selectedBureau)['address'];
@@ -274,12 +307,6 @@ class _UploadDocumentScreenState extends State<UploadDocumentScreen> {
                       fontSize: 14.sp,
                       color: TruAgainUI.textPrimary,
                     ),
-                    onChanged: (value) {
-                      setState(() {
-                        _disputeText = 'Dear Credit Bureau,\n\n'
-                            '$value\n\nSincerely,\nJohn Doe';
-                      });
-                    },
                     decoration: TruAgainUI.inputDecoration(
                       hintText: 'e.g. Round 1 Equifax Inaccuracy Dispute',
                       prefixIcon: Icon(
@@ -298,12 +325,6 @@ class _UploadDocumentScreenState extends State<UploadDocumentScreen> {
                       fontSize: 14.sp,
                       color: TruAgainUI.textPrimary,
                     ),
-                    onChanged: (value) {
-                      setState(() {
-                        _disputeText = 'Dear Credit Bureau,\n\n'
-                            '${_titleController.text}\n\n$value\n\nSincerely,\nJohn Doe';
-                      });
-                    },
                     decoration: TruAgainUI.inputDecoration(
                       hintText:
                           'Briefly summarize the accounts or items you are disputing...',

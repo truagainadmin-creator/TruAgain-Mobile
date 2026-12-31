@@ -4,13 +4,10 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:get/get.dart';
-import 'package:path_provider/path_provider.dart';
-import 'package:pdf/pdf.dart';
-import 'package:pdf/widgets.dart' as pw;
 import 'package:printing/printing.dart';
 import 'package:truagain/common/custom_loading_indicator.dart';
 import 'package:truagain/common/tru_again_ui.dart';
-import 'package:truagain/dean_office/view/send_dispute.dart';
+import 'package:truagain/dean_office/letter_pdf.dart';
 import 'package:truagain/dean_office/view/upload_doc.dart';
 import '../../ai_buddy/controller/chat_controller.dart';
 import '../../auth/controller/api_controller.dart';
@@ -269,9 +266,7 @@ class _CreditDisputeLetterScreenState extends State<CreditDisputeLetterScreen> {
                 SizedBox(width: 10.w),
                 Expanded(
                   child: ElevatedButton.icon(
-                    onPressed: _isLoading
-                        ? null
-                        : () => Get.to(() => const UploadDocumentScreen()),
+                    onPressed: _isLoading ? null : _sendDispute,
                     icon: Icon(Icons.send_rounded, size: 17.sp),
                     label: FittedBox(
                       fit: BoxFit.scaleDown,
@@ -304,66 +299,30 @@ class _CreditDisputeLetterScreenState extends State<CreditDisputeLetterScreen> {
     );
   }
 
-  Future<void> generatePdf() async {
-    final pdf = pw.Document();
+  Future<void> generatePdf() => _withLetterPdf((file) async {
+        await Printing.layoutPdf(onLayout: (_) => file.readAsBytes());
+      });
 
-    // Explicitly set the size to US Letter (8.5 x 11 inches)
-    final pageFormat =
-        const PdfPageFormat(612, 792) // 612 x 792 points for 8.5 x 11 inches
-            .copyWith(
-      marginTop: 36.0, // 0.5 inch margin (36 points)
-      marginBottom: 36.0,
-      marginLeft: 36.0,
-      marginRight: 36.0,
-    );
+  /// Opens the send screen with this letter already attached.
+  Future<void> _sendDispute() => _withLetterPdf((file) async {
+        await Get.to(() => UploadDocumentScreen(letter: file));
+      });
 
-    // Get content from the text controller
-    String content = _letterController.text.isNotEmpty
-        ? _letterController.text
-        : "No content available";
-
-    final font = await PdfGoogleFonts.openSansRegular();
-    final lines = content.split('\n');
-    const lineHeight = 20.0; // Line height in points
-    final linesPerPage =
-        ((pageFormat.height - pageFormat.marginTop - pageFormat.marginBottom) /
-                lineHeight)
-            .floor();
-    for (int i = 0; i < lines.length; i += linesPerPage) {
-      final pageContent = lines
-          .sublist(
-            i,
-            i + linesPerPage > lines.length ? lines.length : i + linesPerPage,
-          )
-          .join('\n');
-      // Add page with content
-      pdf.addPage(
-        pw.Page(
-          pageFormat: pageFormat,
-          build: (pw.Context context) {
-            return pw.Padding(
-              padding: const pw.EdgeInsets.all(10.0),
-              child: pw.Text(
-                pageContent,
-                style: pw.TextStyle(fontSize: 10, font: font),
-              ),
-            );
-          },
-        ),
-      );
+  Future<void> _withLetterPdf(Future<void> Function(File file) use) async {
+    if (_letterController.text.trim().isEmpty) {
+      showTruAgainSnack(context, 'There is no letter yet.', isError: true);
+      return;
     }
-
-    // Save the generated PDF to the device
-    final outputDirectory = await getTemporaryDirectory();
-    final outputPath = '${outputDirectory.path}/generated_dispute_letter.pdf';
-    final file = File(outputPath);
-    await file.writeAsBytes(await pdf.save());
-
-    // Optionally, show the file path or allow the user to select the generated file
-    print('PDF generated and saved to: $outputPath');
-
-    // Optionally, allow printing or display the PDF to the user
-    await Printing.layoutPdf(
-        onLayout: (PdfPageFormat format) async => pdf.save());
+    try {
+      await use(await createLetterPdf(_letterController.text));
+    } catch (_) {
+      if (mounted) {
+        showTruAgainSnack(
+          context,
+          'We could not make the PDF. Check your connection and try again.',
+          isError: true,
+        );
+      }
+    }
   }
 }

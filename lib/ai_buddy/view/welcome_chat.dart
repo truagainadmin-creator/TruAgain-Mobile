@@ -55,7 +55,6 @@ class _WelcomeChatScreenState extends State<WelcomeChatScreen> {
       appBar: TruAgainAppBar(
         title: 'The Wizard',
         backgroundColor: Colors.white,
-        showBackButton: Navigator.canPop(context),
       ),
       body: SafeArea(
         child: SingleChildScrollView(

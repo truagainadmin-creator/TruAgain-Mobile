@@ -12,6 +12,7 @@ import 'package:truagain/common/tru_again_ui.dart';
 import 'package:truagain/common/user_activity_service.dart';
 import 'package:truagain/constants/colors.dart';
 import 'package:truagain/auditorium/auditorium_home.dart';
+import 'package:truagain/dean_office/credit_report_store.dart';
 import 'package:truagain/dean_office/dean_no_activity_screen.dart';
 import 'package:truagain/dean_office/view/further_credit_report.dart';
 import 'package:truagain/frat_houuse/view/posts_feed.dart';
@@ -43,15 +44,17 @@ class _CustomNavBarState extends State<CustomNavBar> {
     }
 
     _initializePages();
+    unawaited(_refreshAppData());
   }
 
   bool get _currentDeanHasActivity =>
       AppData.shared.rawTextList.isNotEmpty || AppData.shared.date != null;
 
   Future<void> _refreshAppData() async {
+    final hasNewReport = await CreditReportStore.sync();
     await AppData.shared.loadFromSharedPreferences();
     final updatedHasActivity = _currentDeanHasActivity;
-    if (mounted && updatedHasActivity != _hasDeanActivity) {
+    if (mounted && (hasNewReport || updatedHasActivity != _hasDeanActivity)) {
       setState(() {
         _hasDeanActivity = updatedHasActivity;
         _pages[1] = _buildDeanScreen(updatedHasActivity);
@@ -67,7 +70,10 @@ class _CustomNavBarState extends State<CustomNavBar> {
   }
 
   Widget _buildDeanScreen(bool hasActivity) =>
-      hasActivity ? const FurtherCreditReport() : const DeanOfficeNoActivity();
+      hasActivity
+          // A new key makes the screen read the report again
+          ? FurtherCreditReport(key: UniqueKey())
+          : const DeanOfficeNoActivity();
 
   void _initializePages() {
     _hasDeanActivity = _currentDeanHasActivity;

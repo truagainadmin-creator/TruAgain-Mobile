@@ -330,7 +330,6 @@ class _ProfileScreenState extends State<ProfileScreen> {
       appBar: TruAgainAppBar(
         title: 'Account & Profile',
         backgroundColor: Colors.white,
-        showBackButton: Navigator.canPop(context),
       ),
       body: Obx(() {
         final user = controller.userModel.value;
@@ -618,6 +617,11 @@ class _ProfileScreenState extends State<ProfileScreen> {
                           onTap: () => _open(const ContentSettingsScreen()),
                         ),
                         _ProfileMenuItem(
+                          icon: Icons.support_agent_rounded,
+                          label: 'Support',
+                          onTap: () => Get.toNamed('/support'),
+                        ),
+                        _ProfileMenuItem(
                           icon: Icons.verified_user_outlined,
                           label: 'Privacy Policy',
                           onTap: () => _open(const PrivacyPolicyScreen()),
@@ -636,7 +640,9 @@ class _ProfileScreenState extends State<ProfileScreen> {
                         _ProfileMenuItem(
                           icon: Icons.logout_rounded,
                           label: 'Logout',
-                          onTap: auth.logOut,
+                          onTap: () async {
+                            if (await confirmLogout(context)) auth.logOut();
+                          },
                         ),
                       ],
                     ),

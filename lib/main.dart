@@ -28,6 +28,7 @@ import 'package:truagain/admin/edit_course_screen.dart';
 import 'package:truagain/admin/admin_disputes_screen.dart';
 import 'package:truagain/dean_office/view/user_disputes_screen.dart';
 import 'dart:io';
+import 'package:truagain/common/app_message.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:truagain/referal/view/deep_linking/deep_link_handler.dart';
 import 'ai_buddy/controller/chat_controller.dart';
@@ -242,6 +243,7 @@ class _MyAppState extends State<MyApp> {
       builder: (context, child) {
         return GetMaterialApp(
           title: 'TruAgain',
+          scaffoldMessengerKey: appMessengerKey,
           theme: ThemeData(
             primarySwatch: Colors.blue,
             primaryColor: AppColors.primary,

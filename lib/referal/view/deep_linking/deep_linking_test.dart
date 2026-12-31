@@ -1,3 +1,4 @@
+import 'package:truagain/common/app_message.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
 import 'package:truagain/common/tru_again_ui.dart';
@@ -34,19 +35,9 @@ class _DeepLinkTestScreenState extends State<DeepLinkTestScreen> {
       Uri uri = Uri.parse(url);
       await deepLinkHandler(uri);
 
-      Get.snackbar(
-        'Test Complete',
-        'Deep link processed: $url',
-        backgroundColor: Colors.green,
-        colorText: Colors.white,
-      );
+      showAppMessage('Test Complete', 'Deep link processed: $url');
     } catch (e) {
-      Get.snackbar(
-        'Test Error',
-        'Error processing deep link: $e',
-        backgroundColor: Colors.red,
-        colorText: Colors.white,
-      );
+      showAppMessage('Test Error', 'Error processing deep link: $e', isError: true);
     }
   }
 

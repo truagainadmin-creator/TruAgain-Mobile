@@ -87,7 +87,8 @@ class ChatController extends GetxController {
       final ref = FirebaseStorage.instance.ref().child(
             'users/$uid/wizard-images/${DateTime.now().millisecondsSinceEpoch}.jpg',
           );
-      await ref.putFile(imageFile);
+      // Android sends no file type by itself, and the storage rules check it.
+      await ref.putFile(imageFile, SettableMetadata(contentType: 'image/jpeg'));
       return await ref.getDownloadURL();
     } catch (e) {
       log('Wizard image Storage upload skipped/failed: $e');

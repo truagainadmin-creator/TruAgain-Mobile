@@ -1,4 +1,5 @@
 import 'dart:developer';
+import 'package:truagain/common/app_message.dart';
 
 import 'package:flutter/cupertino.dart';
 import 'package:flutter/gestures.dart';
@@ -52,12 +53,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
         _agreementData = agreementData;
       });
 
-      Get.snackbar(
-        'Agreement Found',
-        'Your previously signed membership agreement has been loaded.',
-        backgroundColor: Colors.blue.shade100,
-        colorText: Colors.blue.shade800,
-      );
+      showAppMessage('Agreement Found', 'Your previously signed membership agreement has been loaded.');
     }
   }
 
@@ -77,20 +73,10 @@ class _SignUpScreenState extends State<SignUpScreen> {
         _agreementData = agreementData;
       });
 
-      Get.snackbar(
-        'Agreement Signed',
-        'Welcome! You can now proceed with creating your account.',
-        backgroundColor: Colors.green.shade100,
-        colorText: Colors.green.shade800,
-      );
+      showAppMessage('Agreement Signed', 'Welcome! You can now proceed with creating your account.');
     } else {
       // If they decline or close the agreement, show message
-      Get.snackbar(
-        'Agreement Required',
-        'You must sign the membership agreement to create an account.',
-        backgroundColor: Colors.red.shade100,
-        colorText: Colors.red.shade800,
-      );
+      showAppMessage('Agreement Required', 'You must sign the membership agreement to create an account.', isError: true);
     }
   }
 
@@ -101,7 +87,7 @@ class _SignUpScreenState extends State<SignUpScreen> {
   //     _agreementData = {};
   //   });
 
-  //   Get.snackbar(
+  //   showAppMessage(
   //     'Agreement Cleared',
   //     'Previous agreement data has been cleared. You can now sign a new agreement.',
   //     backgroundColor: Colors.orange.shade100,
@@ -111,20 +97,15 @@ class _SignUpScreenState extends State<SignUpScreen> {
 
   void signUp(String phoneNumber) {
     if (!_membershipAgreementSigned) {
-      Get.snackbar(
-        'Agreement Required',
-        'You must sign the membership agreement first.',
-        backgroundColor: Colors.red.shade100,
-        colorText: Colors.red.shade800,
-      );
+      showAppMessage('Agreement Required', 'You must sign the membership agreement first.', isError: true);
       _showMembershipAgreementDialog();
       return;
     }
 
     if (_controller.text.contains(' ')) {
-      Get.snackbar('Error', 'Number cannot have white spaces in between');
+      showAppMessage('Error', 'Number cannot have white spaces in between', isError: true);
     } else if (_controller.text.isEmpty) {
-      Get.snackbar('Error', 'Number cannot be empty');
+      showAppMessage('Error', 'Number cannot be empty', isError: true);
       log('empty number');
     } else {
       _showConfirmationDialog(_phoneNumber);

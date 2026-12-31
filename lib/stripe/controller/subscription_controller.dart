@@ -1,5 +1,6 @@
 import 'dart:convert';
 import 'dart:developer';
+import 'package:truagain/common/app_message.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:get/get.dart';
@@ -60,7 +61,7 @@ class SubscriptionController extends GetxController {
       log('Fetched ${availablePlans.length} plans from Firebase');
     } catch (e) {
       log('Error fetching plans: $e');
-      Get.snackbar('Error', 'Failed to fetch subscription plans');
+      showAppMessage('Error', 'Failed to fetch subscription plans', isError: true);
     } finally {
       isLoading.value = false;
     }
@@ -226,7 +227,7 @@ class SubscriptionController extends GetxController {
     } catch (e) {
       log('Error creating payment token: $e');
       String errorMessage = e.toString().replaceAll('Exception: ', '');
-      Get.snackbar('Payment Error', errorMessage);
+      showAppMessage('Payment Error', errorMessage, isError: true);
       return null;
     } finally {
       isLoading.value = false;
@@ -330,7 +331,7 @@ class SubscriptionController extends GetxController {
     } catch (e) {
       log('Error creating subscription: $e');
       String errorMessage = e.toString().replaceAll('Exception: ', '');
-      Get.snackbar('Subscription Error', errorMessage);
+      showAppMessage('Subscription Error', errorMessage, isError: true);
       return null;
     } finally {
       isLoading.value = false;
@@ -377,15 +378,13 @@ class SubscriptionController extends GetxController {
       if (referredBy != null && referredBy.isNotEmpty) {
         log('Found referrer ID: $referredBy');
 
-        // Get referrer's document
-        final referrerDoc =
-            await _firestore.collection('users').doc(referredBy).get();
-        if (referrerDoc.exists) {
+        // The payment is already done, so a referral problem must not stop it
+        try {
           await _firestore.collection('users').doc(referredBy).update({
             'referrals': FieldValue.arrayUnion([userId]),
           });
-        } else {
-          log('Referrer document not found for ID: $referredBy');
+        } catch (e) {
+          log('Referral was not saved: $e');
         }
       }
 
@@ -393,8 +392,7 @@ class SubscriptionController extends GetxController {
       return true;
     } catch (e) {
       log('Error updating user subscription: $e');
-      Get.snackbar(
-          'Error', 'Unable to complete subscription. Please try again.');
+      showAppMessage('Error', 'Unable to complete subscription. Please try again.', isError: true);
       return false;
     }
   }
@@ -424,8 +422,7 @@ class SubscriptionController extends GetxController {
       );
 
       if (planId == null) {
-        Get.snackbar('Error',
-            'Selected plan is not available. Please try again or contact support.');
+        showAppMessage('Error', 'Selected plan is not available. Please try again or contact support.', isError: true);
         return false;
       }
 
@@ -466,8 +463,7 @@ class SubscriptionController extends GetxController {
       );
 
       if (updateSuccess) {
-        Get.snackbar(
-            'Success', 'Your subscription has been activated successfully!');
+        showAppMessage('Success', 'Your subscription has been activated successfully!');
         return true;
       } else {
         return false;
@@ -475,7 +471,7 @@ class SubscriptionController extends GetxController {
     } catch (e) {
       log('Error processing subscription: $e');
       String errorMessage = e.toString().replaceAll('Exception: ', '');
-      Get.snackbar('Subscription Error', errorMessage);
+      showAppMessage('Subscription Error', errorMessage, isError: true);
       return false;
     }
   }

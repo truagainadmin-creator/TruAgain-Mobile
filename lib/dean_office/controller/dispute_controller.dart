@@ -5,14 +5,15 @@ import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:get/get.dart';
 import 'package:http/http.dart' as http;
-import 'package:path_provider/path_provider.dart';
-import 'package:pdf/pdf.dart';
-import 'package:pdf/widgets.dart' as pw;
 import 'dart:convert';
 import 'package:truagain/dean_office/model/dispute_model.dart';
-import 'package:truagain/dean_office/model/post_grid_model.dart';
+import 'package:truagain/auth/controller/api_controller.dart';
+import 'package:truagain/dean_office/letter_pdf.dart';
 
 class DisputeController extends GetxController {
+  // Android sends no file type by itself, and the storage rules check it.
+  static final _pdfMetadata = SettableMetadata(contentType: 'application/pdf');
+
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
   final FirebaseAuth _auth = FirebaseAuth.instance;
   final FirebaseStorage _storage = FirebaseStorage.instance;
@@ -109,18 +110,19 @@ class DisputeController extends GetxController {
           List.generate(uploadedPdfFiles.length, (i) async {
             final pdfFilename = 'disputes/${currentUserId}_${timestamp}_$i.pdf';
             final storageRef = _storage.ref().child(pdfFilename);
-            final snapshot = await storageRef.putFile(uploadedPdfFiles[i]);
+            final snapshot = await storageRef.putFile(
+                uploadedPdfFiles[i], _pdfMetadata);
             return snapshot.ref.getDownloadURL();
           }),
         );
       } else {
         // Generate PDF file as fallback
-        final pdfFile = await _generatePdf(letterContent);
+        final pdfFile = await createLetterPdf(letterContent);
         
         // Upload generated PDF to Firebase Storage
         final pdfFilename = 'disputes/${currentUserId}_${DateTime.now().millisecondsSinceEpoch}.pdf';
         final storageRef = _storage.ref().child(pdfFilename);
-        final uploadTask = storageRef.putFile(pdfFile);
+        final uploadTask = storageRef.putFile(pdfFile, _pdfMetadata);
         final snapshot = await uploadTask;
         final pdfUrl = await snapshot.ref.getDownloadURL();
         pdfUrls.add(pdfUrl);
@@ -156,59 +158,183 @@ class DisputeController extends GetxController {
     }
   }
 
-  // Generate PDF from content
-  Future<File> _generatePdf(String content) async {
-    final pdf = pw.Document();
-
-    // Create a PDF with the correct size (8.5x11 inches)
-    pdf.addPage(pw.Page(
-      pageFormat: PdfPageFormat.letter, // Standard letter size 8.5x11
-      build: (pw.Context context) {
-        return pw.Center(
-          child: pw.Text(content, style: const pw.TextStyle(fontSize: 12)),
-        );
-      },
-    ));
-
-    // Save the PDF to a file
-    final output = await getTemporaryDirectory();
-    final filePath = '${output.path}/dispute_letter_${DateTime.now().millisecondsSinceEpoch}.pdf';
-    final file = File(filePath);
-    await file.writeAsBytes(await pdf.save());
-    return file;
-  }
-
-  // Admin approve dispute
-  Future<bool> approveDispute(String disputeId, String adminComment) async {
+  /// Mails the member's letters through the server once, then marks the dispute
+  /// as approved. Throws [LetterMayBeMailedException] when an earlier try may
+  /// already have mailed it, and [DisputeException] for every other problem.
+  Future<void> approveDispute(String disputeId, String adminComment,
+      {bool mailAgain = false}) async {
+    final disputeRef = _firestore.collection('disputes').doc(disputeId);
     try {
       isLoading.value = true;
-      
-      // Get dispute details
-      final disputeDoc = await _firestore.collection('disputes').doc(disputeId).get();
-      final dispute = DisputeModel.fromMap(disputeDoc.data() ?? {});
-      
-      // Send to PostGrid API
-      final postGridResult = await _sendToPostGrid(dispute);
-      if (!postGridResult.success) {
-        return false;
+
+      final token = await _auth.currentUser?.getIdToken();
+      if (token == null) throw const DisputeException('Please log in again.');
+      final dispute = await _claimMailing(disputeRef, mailAgain: mailAgain);
+
+      final http.Response response;
+      final Object? letters;
+      try {
+        response = await http.post(
+          Uri.parse('${APIController.baseUrl}/send-dispute-letter'),
+          headers: {
+            'Content-Type': 'application/json',
+            'Authorization': 'Bearer $token',
+          },
+          body: jsonEncode({
+            'from': await _senderOf(dispute.userId),
+            'to': _bureauOf(dispute.bureauAddress),
+            'pdfUrls': dispute.pdfUrls,
+          }),
+        );
+        letters = _decode(response.body)['letters'];
+      } on DisputeException {
+        await _releaseMailing(disputeRef);
+        rethrow;
       }
 
-      // Update dispute status
-      await _firestore.collection('disputes').doc(disputeId).update({
-        'status': DisputeStatus.approved.toString().split('.').last,
-        'adminComment': adminComment,
-        'reviewedAt': Timestamp.now(),
-        'reviewedBy': currentUserId,
-        'postGridResponse': postGridResult.response,
-        'letterId': postGridResult.letterId,
-      });
-      
-      return true;
-    } catch (e) {
-      log('Error approving dispute: $e');
-      return false;
+      if (response.statusCode >= 400) {
+        // A 4xx answer means the server refused before mailing anything.
+        if (response.statusCode < 500) await _releaseMailing(disputeRef);
+        final reason = _decode(response.body)['error'];
+        throw DisputeException(reason is String && reason.isNotEmpty
+            ? reason
+            : 'The letter could not be mailed. Please try again later.');
+      }
+      if (letters is! List || letters.isEmpty) {
+        throw const DisputeException('The mailing service sent no letter.');
+      }
+
+      try {
+        await disputeRef.update({
+          'status': DisputeStatus.approved.name,
+          'adminComment': adminComment,
+          'reviewedAt': Timestamp.now(),
+          'reviewedBy': currentUserId,
+          'letterId': (letters.first as Map)['id'],
+          'postGridResponse': [
+            for (final letter in letters.cast<Map>())
+              {
+                for (final key in _savedLetterFields) key: letter[key],
+                'color': letter['color'] == false ? 'No' : 'Yes',
+                'doubleSided': letter['doubleSided'] == false ? 'No' : 'Yes',
+              },
+          ],
+        });
+      } catch (e) {
+        log('Letter mailed, but the dispute was not updated: $e');
+        throw const DisputeException(
+            'The letter was mailed, but the status could not be saved. Do not mail it again.');
+      }
     } finally {
       isLoading.value = false;
+    }
+  }
+
+  static const _savedLetterFields = [
+    'id',
+    'status',
+    'sendDate',
+    'size',
+    'envelope',
+    'envelopeType',
+    'uploadedPDF',
+    'createdAt',
+    'updatedAt',
+    'description',
+  ];
+
+  /// Marks the dispute as "being mailed" before anything is sent, so two
+  /// approvals cannot both mail it.
+  Future<DisputeModel> _claimMailing(
+      DocumentReference<Map<String, dynamic>> disputeRef,
+      {required bool mailAgain}) {
+    return _firestore.runTransaction((transaction) async {
+      final saved = (await transaction.get(disputeRef)).data();
+      if (saved == null) {
+        throw const DisputeException('This dispute no longer exists.');
+      }
+      final dispute = DisputeModel.fromMap(saved);
+      if (dispute.status != DisputeStatus.pending) {
+        throw DisputeException(
+            'This dispute is already ${dispute.status.name}.');
+      }
+      if (saved['mailingStartedAt'] != null && !mailAgain) {
+        throw const LetterMayBeMailedException();
+      }
+      transaction.update(disputeRef, {'mailingStartedAt': Timestamp.now()});
+      return dispute;
+    });
+  }
+
+  Future<void> _releaseMailing(DocumentReference disputeRef) => disputeRef
+      .update({'mailingStartedAt': FieldValue.delete()}).catchError(
+          (Object e) => log('The mailing mark was not removed: $e'));
+
+  /// The member's own name and address, which are printed as the sender.
+  Future<Map<String, String>> _senderOf(String userId) async {
+    final Map<String, dynamic> member;
+    try {
+      final record = await _firestore.collection('users').doc(userId).get();
+      member = record.data() ?? {};
+    } catch (e) {
+      log('The member was not loaded: $e');
+      throw const DisputeException(
+          "The member's details could not be loaded. Please try again.");
+    }
+    String text(String key) => (member[key] ?? '').toString();
+    return {
+      'firstName': text('name'),
+      'lastName': '',
+      'addressLine1': text('address'),
+      'city': text('City'),
+      'state': text('state'),
+      'postalOrZip': text('ZIPCode'),
+      'countryCode': text('countryCode').isEmpty ? 'US' : text('countryCode'),
+      'phone': text('phoneNumber'),
+      'email': text('email'),
+    };
+  }
+
+  /// The mailing address of the bureau that the member chose.
+  Map<String, String> _bureauOf(String? bureauAddress) {
+    final chosen = (bureauAddress ?? '').toLowerCase();
+    for (final bureau in _bureaus.entries) {
+      if (chosen.contains(bureau.key)) {
+        return {...bureau.value, 'countryCode': 'US'};
+      }
+    }
+    throw const DisputeException('This dispute has no credit bureau.');
+  }
+
+  static const _bureaus = {
+    'experian': {
+      'companyName': 'Experian',
+      'addressLine1': 'P.O. Box 4500',
+      'city': 'Allen',
+      'state': 'TX',
+      'postalOrZip': '75013',
+    },
+    'transunion': {
+      'companyName': 'TransUnion Consumer Solutions',
+      'addressLine1': 'P.O. Box 2000',
+      'city': 'Chester',
+      'state': 'PA',
+      'postalOrZip': '19016-2000',
+    },
+    'equifax': {
+      'companyName': 'Equifax Information Services LLC',
+      'addressLine1': 'P.O. Box 740256',
+      'city': 'Atlanta',
+      'state': 'GA',
+      'postalOrZip': '30374-0256',
+    },
+  };
+
+  Map<String, dynamic> _decode(String body) {
+    try {
+      return jsonDecode(body) as Map<String, dynamic>;
+    } catch (_) {
+      return {};
     }
   }
 
@@ -233,302 +359,19 @@ class DisputeController extends GetxController {
       isLoading.value = false;
     }
   }
-
-  // Send dispute to PostGrid API
-  Future<PostGridResult> _sendToPostGrid(DisputeModel dispute) async {
-    log('Sending dispute to PostGrid: ${dispute.pdfUrls.join(', ')}');
-    try {
-      // PostGrid API endpoint and headers
-      final url = Uri.parse('https://api.postgrid.com/print-mail/v1/letters');
-      final headers = {
-        'x-api-key': 'test_sk_nJeyXTtoYFq6dcfTCk3zxT',
-        'Content-Type': 'multipart/form-data'
-      };
-
-      // Create request
-      final request = http.MultipartRequest('POST', url);
-      request.headers.addAll(headers);
-
-      // Add required fields
-      request.fields['metadata[test]'] = 'test';
-      
-      // Default recipient if bureau address not specified
-      String defaultRecipient = "contact_wrgRQUZnoB9hFBAnzZvCzU";
-      
-      // If a bureau address is specified, create a new contact for it
-      if (dispute.bureauAddress != null && dispute.bureauAddress!.isNotEmpty) {
-        try {
-          // Parse the bureau address
-          final addressLines = dispute.bureauAddress!.split('\n');
-          if (addressLines.length >= 3) {
-            final contactUrl = Uri.parse('https://api.postgrid.com/print-mail/v1/contacts');
-            
-            // Extract address components
-            final name = addressLines[0].trim();
-            
-            // Parse P.O. Box line for street address
-            final poBoxLine = addressLines[1].trim();
-            
-            // Parse city, state, zip from the third line
-            final cityStateZipLine = addressLines[2].trim();
-            final cityStateZipParts = cityStateZipLine.split(', ');
-            
-            String city = '';
-            String state = '';
-            String zip = '';
-            
-            if (cityStateZipParts.length >= 2) {
-              city = cityStateZipParts[0].trim();
-              final stateZipParts = cityStateZipParts[1].trim().split(' ');
-              
-              if (stateZipParts.length >= 2) {
-                state = stateZipParts[0].trim();
-                zip = stateZipParts[1].trim();
-              }
-            }
-            
-            // Create contact payload
-            final contactPayload = {
-              'firstName': name,
-              'line1': poBoxLine,
-              'city': city,
-              'provinceOrState': state,
-              'postalOrZip': zip,
-              'countryCode': 'US',
-            };
-            
-            // Send request to create contact
-            final contactResponse = await http.post(
-              contactUrl,
-              headers: {
-                'x-api-key': 'test_sk_nJeyXTtoYFq6dcfTCk3zxT',
-                'Content-Type': 'application/json',
-              },
-              body: jsonEncode(contactPayload),
-            );
-            
-            if (contactResponse.statusCode == 200 || contactResponse.statusCode == 201) {
-              final contactData = jsonDecode(contactResponse.body);
-              final contactId = contactData['id'];
-              
-              if (contactId != null) {
-                // Use the newly created contact ID
-                request.fields['to'] = contactId;
-              } else {
-                // Fallback to default recipient
-                request.fields['to'] = defaultRecipient;
-              }
-            } else {
-              log('Failed to create contact. Using default recipient.');
-              request.fields['to'] = defaultRecipient;
-            }
-          } else {
-            log('Invalid bureau address format. Using default recipient.');
-            request.fields['to'] = defaultRecipient;
-          }
-        } catch (e) {
-          log('Error creating contact from bureau address: $e');
-          request.fields['to'] = defaultRecipient;
-        }
-      } else {
-        // No bureau address specified, use default recipient
-        request.fields['to'] = defaultRecipient;
-      }
-      
-      request.fields['from'] = 'contact_4sT9zpLTbmTA5Et5xAsbDc';
-
-      // Generate a standardized PDF with exact 8.5x11 dimensions regardless of input
-      File standardizedPdf;
-      
-      if (dispute.pdfUrls.isEmpty) {
-        // Create PDF from letter content
-        standardizedPdf = await _generateStandardizedPdf(
-          content: dispute.letterContent,
-          title: dispute.title,
-          description: dispute.description,
-        );
-      } else {
-        // Use the first PDF from the list (PostGrid typically handles one PDF per letter)
-        final firstPdfUrl = dispute.pdfUrls.first;
-        final http.Response response = await http.get(Uri.parse(firstPdfUrl));
-        final tempDir = await getTemporaryDirectory();
-        final tempFile = File('${tempDir.path}/temp_dispute_${dispute.id}.pdf');
-        await tempFile.writeAsBytes(response.bodyBytes);
-        
-        // Create a new standardized PDF using the content/title
-        standardizedPdf = await _generateStandardizedPdf(
-          content: dispute.letterContent,
-          title: dispute.title,
-          description: dispute.description,
-        );
-      }
-      
-      // Add the standardized PDF to the request
-      request.files.add(await http.MultipartFile.fromPath('pdf', standardizedPdf.path));
-
-      // Send request
-      final response = await request.send();
-
-      if (response.statusCode == 200 || response.statusCode == 201) {
-        final responseData = await response.stream.bytesToString();
-        final json = jsonDecode(responseData);
-        final postGridResponse = PostGridResponse.fromJson(json);
-        
-        return PostGridResult(
-          success: true, 
-          response: responseData,
-          status: postGridResponse.status,
-          letterId: postGridResponse.id
-        );
-      } else {
-        final responseBody = await response.stream.bytesToString();
-        log('Failed with status code: ${response.statusCode}');
-        log('Response body: $responseBody');
-        
-        return PostGridResult(
-          success: false,
-          response: responseBody,
-          error: 'Failed to send dispute. Status code: ${response.statusCode}',
-          letterId: null
-        );
-      }
-    } catch (e) {
-      log('Error sending to PostGrid: $e');
-      return PostGridResult(
-        success: false,
-        error: e.toString(),
-        letterId: null
-      );
-    }
-  }
-  
-  // Create a PDF that is exactly 8.5x11 inches (US Letter)
-  Future<File> _generateStandardizedPdf({required String content, required String title, required String description}) async {
-    final pdf = pw.Document();
-
-    // Create a PDF with the exact size of 8.5x11 inches
-    pdf.addPage(pw.Page(
-      pageFormat: PdfPageFormat.letter, // Standard US Letter size (exactly 8.5x11 inches)
-      margin: const pw.EdgeInsets.all(72.0), // 1-inch margin (72 points)
-      build: (pw.Context context) {
-        return pw.Column(
-          crossAxisAlignment: pw.CrossAxisAlignment.start,
-          children: [
-            pw.Text(
-              'DISPUTE LETTER',
-              style: pw.TextStyle(
-                fontSize: 18,
-                fontWeight: pw.FontWeight.bold,
-              ),
-            ),
-            pw.SizedBox(height: 12),
-            pw.Text(
-              'Date: ${DateTime.now().toString().substring(0, 10)}',
-              style: const pw.TextStyle(fontSize: 12),
-            ),
-            pw.SizedBox(height: 24),
-            pw.Text(
-              'Dear Credit Bureau,',
-              style: const pw.TextStyle(fontSize: 12),
-            ),
-            pw.SizedBox(height: 12),
-            pw.Text(
-              'RE: $title',
-              style: pw.TextStyle(
-                fontSize: 14,
-                fontWeight: pw.FontWeight.bold,
-              ),
-            ),
-            pw.SizedBox(height: 12),
-            pw.Text(
-              description,
-              style: const pw.TextStyle(fontSize: 12),
-            ),
-            pw.SizedBox(height: 36),
-            pw.Text(
-              'Please investigate this matter and correct the error in my credit report.',
-              style: const pw.TextStyle(fontSize: 12),
-            ),
-            pw.SizedBox(height: 24),
-            pw.Text(
-              'Sincerely,',
-              style: const pw.TextStyle(fontSize: 12),
-            ),
-            pw.SizedBox(height: 36),
-            pw.Text(
-              'John Doe',
-              style: const pw.TextStyle(fontSize: 12),
-            ),
-          ],
-        );
-      },
-    ));
-
-    // Save the PDF to a file
-    final output = await getTemporaryDirectory();
-    final filePath = '${output.path}/standardized_dispute_letter_${DateTime.now().millisecondsSinceEpoch}.pdf';
-    final file = File(filePath);
-    await file.writeAsBytes(await pdf.save());
-    return file;
-  }
-
-  // Add this method to check letter status by ID
-  Future<PostGridResult> getLetterStatus(String letterId) async {
-    try {
-      // PostGrid API endpoint and headers
-      final url = Uri.parse('https://api.postgrid.com/print-mail/v1/letters/$letterId');
-      final headers = {
-        'x-api-key': 'test_sk_nJeyXTtoYFq6dcfTCk3zxT',
-      };
-
-      // Send GET request
-      final response = await http.get(url, headers: headers);
-
-      if (response.statusCode == 200) {
-        final responseData = response.body;
-        final json = jsonDecode(responseData);
-        final postGridResponse = PostGridResponse.fromJson(json);
-        
-        return PostGridResult(
-          success: true, 
-          response: responseData,
-          status: postGridResponse.status,
-          letterId: postGridResponse.id
-        );
-      } else {
-        log('Failed to get letter status. Status code: ${response.statusCode}');
-        log('Response body: ${response.body}');
-        
-        return PostGridResult(
-          success: false,
-          response: response.body,
-          error: 'Failed to get letter status. Status code: ${response.statusCode}',
-          letterId: null
-        );
-      }
-    } catch (e) {
-      log('Error getting letter status: $e');
-      return PostGridResult(
-        success: false,
-        error: e.toString(),
-        letterId: null
-      );
-    }
-  }
 }
 
-class PostGridResult {
-  final bool success;
-  final String? response;
-  final String? status;
-  final String? error;
-  final String? letterId;
-  
-  PostGridResult({
-    required this.success,
-    this.response,
-    this.status,
-    this.error,
-    this.letterId,
-  });
-} 
+/// A problem with a dispute, in words the admin can act on.
+class DisputeException implements Exception {
+  final String message;
+  const DisputeException(this.message);
+
+  @override
+  String toString() => message;
+}
+
+/// An earlier approval started mailing this letter and never finished.
+class LetterMayBeMailedException extends DisputeException {
+  const LetterMayBeMailedException()
+      : super('This letter may already have been mailed.');
+}

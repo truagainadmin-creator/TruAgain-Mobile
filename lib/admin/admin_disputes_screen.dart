@@ -337,40 +337,49 @@ class _DisputeDetailScreenState extends State<DisputeDetailScreen> {
     }
 
     setState(() => _isLoading = true);
-
     try {
-      final success = await _disputeController.approveDispute(
-        widget.dispute.id,
-        _commentController.text.trim(),
-      );
-
+      await _mailLetter();
       if (!mounted) return;
-      if (success) {
-        Navigator.of(context).pop();
-        showAdminSnack(
-          context,
-          'Dispute approved and sent to PostGrid',
-          isSuccess: true,
-        );
-      } else {
-        showAdminSnack(
-          context,
-          'Failed to approve dispute',
-          isError: true,
-        );
-      }
-    } catch (e) {
+      Navigator.of(context).pop();
+      showAdminSnack(
+        context,
+        'Dispute approved and the letter was sent for mailing',
+        isSuccess: true,
+      );
+    } on DisputeException catch (e) {
+      if (mounted) showAdminSnack(context, e.message, isError: true);
+    } catch (_) {
       if (mounted) {
         showAdminSnack(
           context,
-          'An error occurred: $e',
+          'We could not finish this. Check your connection and try again.',
           isError: true,
         );
       }
     } finally {
-      if (mounted) {
-        setState(() => _isLoading = false);
+      if (mounted) setState(() => _isLoading = false);
+    }
+  }
+
+  /// Mails the letter, and asks first when an earlier try may have mailed it.
+  Future<void> _mailLetter() async {
+    final comment = _commentController.text.trim();
+    try {
+      await _disputeController.approveDispute(widget.dispute.id, comment);
+    } on LetterMayBeMailedException {
+      if (!mounted) return;
+      final mailAgain = await showTruAgainConfirm(
+        context,
+        title: 'Mail this letter again?',
+        message:
+            'This letter may already have been mailed. Check your mailing account first.',
+        confirmLabel: 'Mail again',
+      );
+      if (!mailAgain) {
+        throw const DisputeException('The letter was not mailed again.');
       }
+      await _disputeController.approveDispute(widget.dispute.id, comment,
+          mailAgain: true);
     }
   }
 
@@ -476,7 +485,15 @@ class _DisputeDetailScreenState extends State<DisputeDetailScreen> {
                               ),
                             ),
                             SizedBox(width: 10.w),
-                            _statusBadge(),
+                            // The badge colors are see-through, so they need
+                            // white behind them on the dark banner.
+                            DecoratedBox(
+                              decoration: const ShapeDecoration(
+                                color: Colors.white,
+                                shape: StadiumBorder(),
+                              ),
+                              child: _statusBadge(),
+                            ),
                           ],
                         ),
                         SizedBox(height: 10.h),

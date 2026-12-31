@@ -64,14 +64,14 @@ class _ReportDialogState extends State<ReportDialog> {
 
     setState(() => _isSubmitting = true);
     try {
-      await _moderationController.reportContent(
+      final isReported = await _moderationController.reportContent(
         contentId: widget.contentId,
         contentType: widget.contentType,
         reportedUserId: widget.reportedUserId,
         reason: reason,
         type: _selectedType,
       );
-      if (mounted) {
+      if (isReported && mounted) {
         Navigator.pop(context);
         showTruAgainSnack(
           context,

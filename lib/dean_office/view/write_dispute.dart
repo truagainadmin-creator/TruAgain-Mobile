@@ -502,44 +502,16 @@ class _DisputeDetailsScreenState extends State<DisputeDetailsScreen> {
         }
       }
 
-      // Prepare user data for API matching the provided format
-      Map<String, dynamic> userData = {
-        'booksPurchased': currentUser.booksPurchased,
-        'agreementPdfUrl': '',
-        'countryCode': 'PK',
-        'isSubscribedWithCourses': currentUser.isSubscribedWithCourses,
-        'gender': currentUser.gender.isNotEmpty ? currentUser.gender : 'Male',
-        'dateOfBirth': currentUser.dateOfBirth,
-        'Country': 'PK',
-        'followers': currentUser.followers,
-        'state': 'Punjab',
-        'following': currentUser.following,
-        'phoneCode': currentUser.phoneCode.isNotEmpty ? currentUser.phoneCode : '+1',
-        'ZIPCode': '40100',
-        'SSN': '123678798',
-        'address': currentUser.address,
+      // Only what the letter prints. Missing details stay empty, so the letter shows a
+      // blank to fill in. The SSN is not sent; the member adds it to the letter.
+      final userData = <String, dynamic>{
         'name': capitalizedName,
-        'isSubscribed': currentUser.isSubscribed,
-        'subscriptionId': currentUser.subscriptionId,
-        'subscriptionType': '',
-        'phoneNumber': currentUser.phoneNumber,
-        'blockedUsers': currentUser.blockedUsers,
-        'City': 'Punjab',
-        'id': currentUser.id,
-        'email': currentUser.email,
-        'userAvatar': currentUser.userAvatar,
-        'token': token,
+        'address': currentUser.address,
+        'dateOfBirth': currentUser.dateOfBirth,
+        'City': currentUser.city,
+        'state': currentUser.state,
+        'ZIPCode': currentUser.zipCode,
       };
-
-      // Prepare the complete payload matching the provided format
-      final requestPayload = {
-        'accounts': accountsArray,
-        'user': userData,
-        'round': _currentRound,
-        'final': _isFinalDispute,
-      };
-
-      log("Complete payload: ${jsonEncode(requestPayload)}");
 
       // Call the API with the new format
       final generatedLetter = await apiController.generateDisputeLetter(
@@ -563,7 +535,7 @@ class _DisputeDetailsScreenState extends State<DisputeDetailsScreen> {
              
               bankName: '',
               address: currentUser.address,
-              zipCode: '40100', // Default value
+              zipCode: currentUser.zipCode,
               emailAddress: currentUser.email,
               disputeReason: '',
               natureOfDispute: '',
@@ -985,7 +957,9 @@ class _DisputeDetailsScreenState extends State<DisputeDetailsScreen> {
                             DropdownButtonFormField<String>(
                               value: account['selectedFcraSection'],
                               hint: Text(
-                                'Select FCRA section',
+                                account['selectedAccountType'] == null
+                                    ? 'Choose an account type first'
+                                    : 'Select FCRA section',
                                 style: TextStyle(
                                   color: Colors.grey.shade500,
                                   fontSize: 14.sp,
@@ -1034,7 +1008,9 @@ class _DisputeDetailsScreenState extends State<DisputeDetailsScreen> {
                             DropdownButtonFormField<String>(
                               value: account['selectedMetro2Section'],
                               hint: Text(
-                                'Select Metro 2 section',
+                                account['selectedAccountType'] == null
+                                    ? 'Choose an account type first'
+                                    : 'Select Metro 2 section',
                                 style: TextStyle(
                                   color: Colors.grey.shade500,
                                   fontSize: 14.sp,
@@ -1083,7 +1059,9 @@ class _DisputeDetailsScreenState extends State<DisputeDetailsScreen> {
                             DropdownButtonFormField<String>(
                               value: account['selectedCivilCaseLaw'],
                               hint: Text(
-                                'Select civil case law',
+                                account['selectedAccountType'] == null
+                                    ? 'Choose an account type first'
+                                    : 'Select civil case law',
                                 style: TextStyle(
                                   color: Colors.grey.shade500,
                                   fontSize: 14.sp,
@@ -1132,7 +1110,9 @@ class _DisputeDetailsScreenState extends State<DisputeDetailsScreen> {
                             DropdownButtonFormField<String>(
                               value: account['selectedDemand'],
                               hint: Text(
-                                'Select your demand',
+                                account['selectedAccountType'] == null
+                                    ? 'Choose an account type first'
+                                    : 'Select your demand',
                                 style: TextStyle(
                                   color: Colors.grey.shade500,
                                   fontSize: 14.sp,

@@ -26,7 +26,7 @@ class LoginPhoneScreen extends StatefulWidget {
 class _LoginPhoneScreenState extends State<LoginPhoneScreen> {
   final TextEditingController _controller = TextEditingController();
   final PhoneNumber _initialNumber = PhoneNumber(isoCode: 'US');
-  String _phoneNumber = '+1';
+  String _dialCode = '+1';
   final authController = Get.put(AuthController());
   bool isLoading = false;
 
@@ -88,7 +88,7 @@ class _LoginPhoneScreenState extends State<LoginPhoneScreen> {
     try {
       await authController.loginWithPhoneCombined(
         _controller.text,
-        _phoneNumber,
+        _dialCode,
         onCodeSent: () {
           setState(() {
             isLoading = false;
@@ -166,7 +166,7 @@ class _LoginPhoneScreenState extends State<LoginPhoneScreen> {
                   onInputChanged: (PhoneNumber number) {
                     log(number.phoneNumber.toString());
                     setState(() {
-                      _phoneNumber = number.phoneNumber ?? '';
+                      _dialCode = number.dialCode ?? '+1';
                     });
                   },
                   selectorConfig: SelectorConfig(

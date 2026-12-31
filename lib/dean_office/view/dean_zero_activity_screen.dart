@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:get/get.dart';
+import 'package:truagain/common/tru_again_membership.dart';
 import 'package:truagain/ai_buddy/controller/chat_controller.dart';
 import 'package:truagain/common/app_data.dart';
 import 'package:truagain/common/custom_loading_indicator.dart';
@@ -68,8 +69,7 @@ class _DeanZeroActivityScreenState extends State<DeanZeroActivityScreen> {
       }
 
       final ocrController = OCRController();
-      final bool success = await ocrController.pickAndProcessPdf(
-          mounted, setState, isLoading, isProcessingDocument);
+      final bool success = await ocrController.pickAndProcessPdf();
 
       await storageController.saveLoading('ocr', false);
 
@@ -216,6 +216,11 @@ class _DeanZeroActivityScreenState extends State<DeanZeroActivityScreen> {
                             label: 'Manual Dispute Letter',
                             icon: Icons.edit_document,
                             onPressed: () {
+                              if (!hasActiveMembership(
+                                  Get.find<ProfileController>().userModel.value)) {
+                                showSubscriptionRequiredDialog(context);
+                                return;
+                              }
                               Get.to(() => const DisputeDetailsScreen());
                             },
                           ),

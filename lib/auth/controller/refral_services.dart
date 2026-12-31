@@ -77,6 +77,12 @@ class ReferralEmailService {
           'data': responseData,
           'message': 'Referral email sent successfully!'
         };
+      } else if (response.statusCode == 409) {
+        return {
+          'success': false,
+          'error': 'Already registered',
+          'message': 'This person already has a TruAgain account.'
+        };
       } else if (response.statusCode == 401) {
         log('Failed to send email. Status: ${response.statusCode} - ${response.body}');
         return {

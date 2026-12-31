@@ -1,3 +1,4 @@
+import 'package:truagain/common/app_message.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:get/get.dart';
@@ -130,7 +131,7 @@ class _OtpScreenState extends State<OtpScreen> {
                               setState(() {
                                 isLoading = false;
                               });
-                              Get.snackbar('Error', 'Please enter a valid 6-digit OTP');
+                              showAppMessage('Error', 'Please enter a valid 6-digit OTP', isError: true);
                             }
                           },
                         ),

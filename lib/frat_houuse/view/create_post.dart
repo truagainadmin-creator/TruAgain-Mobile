@@ -50,7 +50,7 @@ class _CreatePostState extends State<CreatePost> {
       } else {
         setState(() {
           avatar = firebaseController.currentUser.value!.userAvatar;
-          name = firebaseController.currentUser.value!.email;
+          name = firebaseController.currentUser.value!.name;
         });
       }
     } catch (e) {

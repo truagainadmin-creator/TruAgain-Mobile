@@ -1,4 +1,5 @@
 import 'dart:developer';
+import 'package:truagain/common/app_message.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:get/get.dart';
@@ -53,6 +54,18 @@ class ModerationController extends GetxController {
     }
   }
   
+  // This controller can be created by the tap that uses it, so load the member
+  // first instead of failing.
+  Future<bool> _loadCurrentUser() async {
+    final uid = _auth.currentUser?.uid;
+    if (uid != null && currentUser.value?.id != uid) {
+      await fetchCurrentUser(uid);
+    }
+    if (currentUser.value != null) return true;
+    showAppMessage('Error', 'Please sign in and try again.', isError: true);
+    return false;
+  }
+
   // Fetch users blocked by the current user
   Future<void> fetchBlockedUsers(String userId) async {
     try {
@@ -75,10 +88,7 @@ class ModerationController extends GetxController {
   // Block a user
   Future<void> blockUser(String targetUserId, {String? reason}) async {
     try {
-      if (currentUser.value == null) {
-        Get.snackbar('Error', 'No authenticated user.');
-        return;
-      }
+      if (!await _loadCurrentUser()) return;
       
       isLoading.value = true;
       String blockId = "${currentUser.value!.id}_$targetUserId";
@@ -97,7 +107,11 @@ class ModerationController extends GetxController {
       
       // Update current user's blockedUsers array
       await _firestore.collection('users').doc(currentUser.value!.id).update({
-        'blockedUsers': FieldValue.arrayUnion([targetUserId])
+        'blockedUsers': FieldValue.arrayUnion([targetUserId]),
+        'following': FieldValue.arrayRemove([targetUserId]),
+      });
+      await _firestore.collection('users').doc(targetUserId).update({
+        'followers': FieldValue.arrayRemove([currentUser.value!.id]),
       });
       
       // Update local state
@@ -108,9 +122,9 @@ class ModerationController extends GetxController {
       // Fetch updated list of blocked users
       await fetchBlockedUsers(currentUser.value!.id);
       
-      Get.snackbar('Success', 'User has been blocked.');
+      showAppMessage('Success', 'User has been blocked.');
     } catch (e) {
-      Get.snackbar('Error', 'Failed to block user. Please try again.');
+      showAppMessage('Error', 'Failed to block user. Please try again.', isError: true);
       log('Error blocking user: $e');
     } finally {
       isLoading.value = false;
@@ -120,10 +134,7 @@ class ModerationController extends GetxController {
   // Unblock a user
   Future<void> unblockUser(String targetUserId) async {
     try {
-      if (currentUser.value == null) {
-        Get.snackbar('Error', 'No authenticated user.');
-        return;
-      }
+      if (!await _loadCurrentUser()) return;
       
       isLoading.value = true;
       String blockId = "${currentUser.value!.id}_$targetUserId";
@@ -144,9 +155,9 @@ class ModerationController extends GetxController {
       // Fetch updated list of blocked users
       await fetchBlockedUsers(currentUser.value!.id);
       
-      Get.snackbar('Success', 'User has been unblocked.');
+      showAppMessage('Success', 'User has been unblocked.');
     } catch (e) {
-      Get.snackbar('Error', 'Failed to unblock user. Please try again.');
+      showAppMessage('Error', 'Failed to unblock user. Please try again.', isError: true);
       log('Error unblocking user: $e');
     } finally {
       isLoading.value = false;
@@ -158,8 +169,13 @@ class ModerationController extends GetxController {
     return currentUser.value?.blockedUsers.contains(userId) ?? false;
   }
   
-  // Report content (post or comment)
-  Future<void> reportContent({
+  /// A post is hidden for everyone from this many reports on. firestore.rules
+  /// checks the same number.
+  static const _reportsToHide = 3;
+
+  /// Saves one report and returns true when it worked. The post is hidden for
+  /// this member now, and for everyone after 3 members reported it.
+  Future<bool> reportContent({
     required String contentId,
     required String contentType, // "post" or "comment"
     required String reportedUserId,
@@ -167,10 +183,7 @@ class ModerationController extends GetxController {
     required ReportType type,
   }) async {
     try {
-      if (currentUser.value == null) {
-        Get.snackbar('Error', 'No authenticated user.');
-        return;
-      }
+      if (!await _loadCurrentUser()) return false;
       
       isLoading.value = true;
       String reportId = DateTime.now().millisecondsSinceEpoch.toString();
@@ -182,8 +195,8 @@ class ModerationController extends GetxController {
           .get();
       
       if (!contentSnapshot.exists) {
-        Get.snackbar('Error', 'The content you are trying to report no longer exists.');
-        return;
+        showAppMessage('Error', 'The content you are trying to report no longer exists.', isError: true);
+        return false;
       }
       
       // Check if already reported
@@ -194,8 +207,8 @@ class ModerationController extends GetxController {
           .get();
       
       if (existingReports.docs.isNotEmpty) {
-        Get.snackbar('Already Reported', 'You have already reported this content.');
-        return;
+        showAppMessage('Already Reported', 'You have already reported this content.');
+        return false;
       }
       
       // Create report
@@ -210,28 +223,27 @@ class ModerationController extends GetxController {
         reportedAt: Timestamp.now(),
       );
       
-      // Save report
-      await _firestore.collection('content_reports').doc(reportId).set(report.toMap());
-      
-      // Update reportCount and reportedBy fields in the content document
-      await _firestore
-          .collection(contentType == 'post' ? 'posts' : 'comments')
-          .doc(contentId)
-          .update({
-            'reportCount': FieldValue.increment(1),
-            'reportedBy': FieldValue.arrayUnion([currentUser.value!.id]),
-            'status': contentType == 'post' 
-                ? PostStatus.flagged.toString().split('.').last
-                : PostStatus.flagged.toString().split('.').last,
-          });
-      
-      Get.snackbar(
-        'Content Reported', 
-        'Thank you for reporting this content. We will review it within 24 hours.'
-      );
+      // Save the report and count it on the content in one step
+      final contentRef = contentSnapshot.reference;
+      await _firestore.runTransaction((transaction) async {
+        final content = (await transaction.get(contentRef)).data()
+            as Map<String, dynamic>;
+        final reportCount = (content['reportCount'] ?? 0) + 1;
+        transaction.update(contentRef, {
+          'reportCount': reportCount,
+          'reportedBy': FieldValue.arrayUnion([currentUser.value!.id]),
+          if (content['status'] == PostStatus.approved.name &&
+              reportCount >= _reportsToHide)
+            'status': PostStatus.flagged.name,
+        });
+        transaction.set(_firestore.collection('content_reports').doc(reportId),
+            report.toMap());
+      });
+      return true;
     } catch (e) {
-      Get.snackbar('Error', 'Failed to report content. Please try again.');
+      showAppMessage('Error', 'Failed to report content. Please try again.', isError: true);
       log('Error reporting content: $e');
+      return false;
     } finally {
       isLoading.value = false;
     }
@@ -265,7 +277,7 @@ class ModerationController extends GetxController {
   Future<Map<String, dynamic>?> getUserDetails(String userId) async {
     try {
       log('Fetching user details for userId: $userId');
-      DocumentSnapshot userDoc = await _firestore.collection('users').doc(userId).get();
+      DocumentSnapshot userDoc = await _firestore.collection('public_profiles').doc(userId).get();
       
       if (userDoc.exists && userDoc.data() != null) {
         Map<String, dynamic> userData = userDoc.data() as Map<String, dynamic>;

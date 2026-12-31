@@ -1,12 +1,13 @@
 import 'dart:io';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:path/path.dart' as path;
 import 'package:truagain/admin/widgets/admin_ui_components.dart';
+import 'package:truagain/auditorium/course_videos.dart';
+import 'package:truagain/auditorium/model/course_model.dart';
 import 'package:truagain/common/custom_loading_indicator.dart';
 import 'package:truagain/common/tru_again_ui.dart';
 
@@ -24,7 +25,6 @@ class _UploadCourseScreenState extends State<UploadCourseScreen> {
   bool isUploading = false;
 
   final FirebaseStorage storage = FirebaseStorage.instance;
-  final FirebaseFirestore firestore = FirebaseFirestore.instance;
 
   final TextEditingController titleController = TextEditingController();
   final TextEditingController descriptionController = TextEditingController();
@@ -107,7 +107,7 @@ class _UploadCourseScreenState extends State<UploadCourseScreen> {
       final String uploadedThumbnailUrl =
           await thumbnailSnapshot.ref.getDownloadURL();
 
-      final List<Map<String, String>> uploadedFiles = [];
+      final List<CourseFile> uploadedFiles = [];
 
       for (final file in selectedFiles) {
         final String fileName = path.basename(file.file.path!);
@@ -134,21 +134,20 @@ class _UploadCourseScreenState extends State<UploadCourseScreen> {
         final TaskSnapshot taskSnapshot = await uploadTask;
         final String fileUrl = await taskSnapshot.ref.getDownloadURL();
 
-        uploadedFiles.add({
-          'url': fileUrl,
-          'title': file.titleController.text.trim().isNotEmpty
+        uploadedFiles.add(CourseFile(
+          url: fileUrl,
+          title: file.titleController.text.trim().isNotEmpty
               ? file.titleController.text.trim()
               : file.file.name,
-        });
+        ));
       }
 
-      await firestore.collection('courses').add({
+      await saveCourse({
         'title': titleController.text.trim(),
         'description': descriptionController.text.trim(),
-        'files': uploadedFiles,
         'thumbnailURL': uploadedThumbnailUrl,
         'isPurchased': false,
-      });
+      }, uploadedFiles);
 
       if (mounted) {
         Navigator.of(context).pop();

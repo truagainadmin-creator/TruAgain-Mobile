@@ -62,12 +62,13 @@ dependencies:
   path_provider: ^2.1.4
   pdfx: ^2.8.0
   url_launcher: ^6.3.1
+  syncfusion_flutter_pdf: 27.2.4
   syncfusion_flutter_pdfviewer: ^27.2.4
   syncfusion_flutter_signaturepad: ^27.2.4
   chewie: ^1.8.1
   wakelock_plus: ^1.2.8
   share_plus: ^10.1.2
-  video_player: ^2.9.5
+  video_player: ^2.11.1
   app_links: ^6.3.2
   firebase_app_check: ^0.3.1+3
 

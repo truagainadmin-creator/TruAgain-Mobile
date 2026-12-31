@@ -86,7 +86,12 @@ class _PostsFeedState extends State<AdminPostsFeed> {
                   );
                 }
 
-                final allPosts = snapshot.data ?? [];
+                // Reported posts first. Each part keeps its newest-first order.
+                final newestPosts = snapshot.data ?? [];
+                final allPosts = [
+                  ...newestPosts.where((post) => post.isReported),
+                  ...newestPosts.where((post) => !post.isReported),
+                ];
                 final posts = _selectedFilter == 0
                     ? allPosts
                     : allPosts
@@ -424,6 +429,10 @@ class _ActivityPostState extends State<ActivityPost> {
               ),
             ],
           ),
+          if (widget.postModel.isReported) ...[
+            SizedBox(height: 10.h),
+            TruAgainStatusBadge.rejected(label: _reportLabel),
+          ],
           if (content.isNotEmpty) ...[
             SizedBox(height: 10.h),
             Text(
@@ -513,6 +522,14 @@ class _ActivityPostState extends State<ActivityPost> {
     );
   }
 
+  String get _reportLabel {
+    final post = widget.postModel;
+    // Posts hidden by older app versions can have no count.
+    final count = post.reportCount > 0 ? post.reportCount : 1;
+    return 'Reported by $count ${count == 1 ? 'member' : 'members'}'
+        '${post.status == PostStatus.flagged ? ', hidden' : ''}';
+  }
+
   Widget _buildModerationAction() {
     if (_isUpdating) {
       return SizedBox(
@@ -521,6 +538,8 @@ class _ActivityPostState extends State<ActivityPost> {
         child: const CircularProgressIndicator(strokeWidth: 2.2),
       );
     }
+
+    if (widget.postModel.isReported) return _buildReviewButtons();
 
     switch (widget.postModel.status) {
       case PostStatus.approved:
@@ -542,55 +561,58 @@ class _ActivityPostState extends State<ActivityPost> {
       case PostStatus.rejected:
         return TruAgainStatusBadge.rejected(label: 'Rejected');
       case PostStatus.flagged:
-        return TruAgainStatusBadge.annual(label: 'Flagged');
       case PostStatus.pending:
-        return Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            OutlinedButton(
-              onPressed: () => _updateStatus(PostStatus.rejected),
-              style: OutlinedButton.styleFrom(
-                foregroundColor: TruAgainUI.danger,
-                backgroundColor: TruAgainUI.dangerBg,
-                side: const BorderSide(color: Color(0xFFFECACA)),
-                padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 7.h),
-                minimumSize: Size.zero,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8.r),
-                ),
-              ),
-              child: Text(
-                'Reject',
-                style: TextStyle(
-                  fontSize: 12.5.sp,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-            SizedBox(width: 8.w),
-            ElevatedButton(
-              onPressed: () => _updateStatus(PostStatus.approved),
-              style: ElevatedButton.styleFrom(
-                backgroundColor: AdminDesign.blue,
-                foregroundColor: Colors.white,
-                elevation: 0,
-                padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 7.h),
-                minimumSize: Size.zero,
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(8.r),
-                ),
-              ),
-              child: Text(
-                'Approve',
-                style: TextStyle(
-                  fontSize: 12.5.sp,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-            ),
-          ],
-        );
+        return _buildReviewButtons();
     }
+  }
+
+  Widget _buildReviewButtons() {
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        OutlinedButton(
+          onPressed: () => _updateStatus(PostStatus.rejected),
+          style: OutlinedButton.styleFrom(
+            foregroundColor: TruAgainUI.danger,
+            backgroundColor: TruAgainUI.dangerBg,
+            side: const BorderSide(color: Color(0xFFFECACA)),
+            padding: EdgeInsets.symmetric(horizontal: 12.w, vertical: 7.h),
+            minimumSize: Size.zero,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(8.r),
+            ),
+          ),
+          child: Text(
+            'Reject',
+            style: TextStyle(
+              fontSize: 12.5.sp,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+        SizedBox(width: 8.w),
+        ElevatedButton(
+          onPressed: () => _updateStatus(PostStatus.approved),
+          style: ElevatedButton.styleFrom(
+            backgroundColor: AdminDesign.blue,
+            foregroundColor: Colors.white,
+            elevation: 0,
+            padding: EdgeInsets.symmetric(horizontal: 14.w, vertical: 7.h),
+            minimumSize: Size.zero,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(8.r),
+            ),
+          ),
+          child: Text(
+            'Approve',
+            style: TextStyle(
+              fontSize: 12.5.sp,
+              fontWeight: FontWeight.w600,
+            ),
+          ),
+        ),
+      ],
+    );
   }
 
   Widget _buildMediaAttachments(List<MediaAttachment> attachments) {

@@ -35,6 +35,11 @@ class UserModel {
   /// Set on admin accounts. Only hides them from member lists; it gives no rights.
   final bool isHiddenFromMembers;
 
+  /// Saved by the website profile form. Read here only for dispute letters.
+  final String city;
+  final String state;
+  final String zipCode;
+
   UserModel({
     required this.id,
     required this.name,
@@ -62,6 +67,9 @@ class UserModel {
     this.referredBy,
     this.hasFreeTrial = false,
     this.isHiddenFromMembers = false,
+    this.city = '',
+    this.state = '',
+    this.zipCode = '',
   })  : following = following ?? [],
         booksPurchased = booksPurchased ?? [],
         blockedUsers = blockedUsers ?? [],
@@ -130,6 +138,9 @@ class UserModel {
       following: List<String>.from(map['following'] ?? []),
       followers: List<String>.from(map['followers'] ?? []),
       isHiddenFromMembers: map['isHiddenFromMembers'] == true,
+      city: (map['City'] ?? '').toString(),
+      state: (map['state'] ?? '').toString(),
+      zipCode: (map['ZIPCode'] ?? '').toString(),
       phoneNumber: map['phoneNumber'] ?? '',
       address: map['address'] ?? '',
       dateOfBirth: map['dateOfBirth'] ?? '',
@@ -210,6 +221,9 @@ class UserModel {
       referredBy: referredBy ?? this.referredBy,
       hasFreeTrial: hasFreeTrial ?? this.hasFreeTrial,
       isHiddenFromMembers: isHiddenFromMembers,
+      city: city,
+      state: state,
+      zipCode: zipCode,
     );
   }
 }

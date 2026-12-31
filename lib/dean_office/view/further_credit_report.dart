@@ -1,6 +1,9 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:percent_indicator/circular_percent_indicator.dart';
+import 'package:truagain/common/tru_again_membership.dart';
+import 'package:truagain/profile/controller/profile_controller.dart';
+import 'package:truagain/common/subscription_required_dialog.dart';
 import 'package:truagain/common/app_data.dart';
 import 'package:truagain/common/tru_again_ui.dart';
 import 'package:truagain/constants/colors.dart';
@@ -15,6 +18,7 @@ import 'package:truagain/dean_office/view/user_disputes_screen.dart';
 import 'package:truagain/ai_buddy/controller/local_storage_controller.dart';
 import 'package:truagain/common/nav_bar.dart';
 import 'package:truagain/auth/controller/api_controller.dart';
+import 'package:truagain/dean_office/credit_report_store.dart';
 import 'package:truagain/dean_office/model/credit_report_model.dart';
 
 class FurtherCreditReport extends StatefulWidget {
@@ -50,7 +54,6 @@ class _FurtherCreditReportState extends State<FurtherCreditReport>
     _tabController = TabController(length: 0, vsync: this, initialIndex: 0);
 
     if (AppData.shared.rawTextList.isNotEmpty) {
-      log("Raw text list is not empty" + AppData.shared.rawTextList.toString());
     } else {
       log("Raw text list is empty");
     }
@@ -429,8 +432,8 @@ class _FurtherCreditReportState extends State<FurtherCreditReport>
           surfaceTintColor: Colors.transparent,
           automaticallyImplyLeading: false,
           leadingWidth:
-              (Navigator.canPop(context) && !_isLoading) ? 64.w : null,
-          leading: (Navigator.canPop(context) && !_isLoading)
+              ((ModalRoute.of(context)?.canPop ?? false) && !_isLoading) ? 64.w : null,
+          leading: ((ModalRoute.of(context)?.canPop ?? false) && !_isLoading)
               ? Padding(
                   padding: EdgeInsets.only(left: 16.w, top: 8.h, bottom: 8.h),
                   child: const TruAgainBackButton(),
@@ -476,11 +479,19 @@ class _FurtherCreditReportState extends State<FurtherCreditReport>
                       false;
 
                   if (confirm) {
-                    // Delete credit report data
-                    await AppData.shared.clearCreditReportData();
-
-                    // Clear the JSON data from SharedPreferences
-                    await APIController.clearCreditReportFromSharedPrefs();
+                    try {
+                      await CreditReportStore.delete();
+                    } catch (e) {
+                      log('Credit report was not deleted: $e');
+                      if (context.mounted) {
+                        showTruAgainSnack(
+                          context,
+                          'We could not delete the report. Please try again.',
+                          isError: true,
+                        );
+                      }
+                      return;
+                    }
 
                     // Also delete the issues data from local storage
                     try {
@@ -854,6 +865,12 @@ class _FurtherCreditReportState extends State<FurtherCreditReport>
                           return;
                         }
                         
+                        if (!hasActiveMembership(
+                            Get.find<ProfileController>().userModel.value)) {
+                          showSubscriptionRequiredDialog(context);
+                          return;
+                        }
+
                         Navigator.of(context).push(MaterialPageRoute(
                           builder: (context) => DisputeDetailsScreen(selectedIssues: selectedIssues),
                         ));
@@ -908,12 +925,19 @@ class _FurtherCreditReportState extends State<FurtherCreditReport>
 
                         if (confirm) {
                           // _isLoading = true;
-                          // Delete credit report data
-                          await AppData.shared.clearCreditReportData();
-
-                          // Clear the JSON data from SharedPreferences
-                          await APIController
-                              .clearCreditReportFromSharedPrefs();
+                          try {
+                            await CreditReportStore.delete();
+                          } catch (e) {
+                            log('Credit report was not deleted: $e');
+                            if (context.mounted) {
+                              showTruAgainSnack(
+                                context,
+                                'We could not delete the report. Please try again.',
+                                isError: true,
+                              );
+                            }
+                            return;
+                          }
 
                           // Also delete the issues data from local storage
                           try {

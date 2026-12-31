@@ -1,4 +1,5 @@
 import 'package:cloud_firestore/cloud_firestore.dart';
+import 'package:firebase_auth/firebase_auth.dart';
 import 'package:get/get.dart';
 import 'package:truagain/frat_houuse/models/post_model.dart';
 
@@ -18,6 +19,11 @@ class AdminController extends GetxController {
     try {
       await _firestore.collection('posts').doc(postId).update({
         'status': newStatus.name,
+        // A post that stays needs 3 new reports to be hidden.
+        'reportCount': 0,
+        'isReviewed': true,
+        'reviewedAt': Timestamp.now(),
+        'reviewedBy': FirebaseAuth.instance.currentUser?.uid,
       });
       return true;
     } catch (_) {

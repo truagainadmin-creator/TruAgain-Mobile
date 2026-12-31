@@ -6,7 +6,7 @@ import 'package:get/get.dart';
 import 'package:truagain/admin/admin_referral_screen.dart';
 import 'package:truagain/common/tru_again_ui.dart';
 import 'package:truagain/constants/colors.dart';
-import 'package:truagain/onboarding_screens/on_boarding.dart';
+import 'package:truagain/auth/view/login_phone.dart';
 
 /// Shared design tokens and reusable mobile-first components for the TruAgain
 /// Admin Console, aligned with the TruAgain web design system.
@@ -776,9 +776,10 @@ class TruAgainAdminDrawer extends StatelessWidget {
   });
 
   Future<void> _handleLogout(BuildContext context) async {
+    if (!await confirmLogout(context)) return;
     try {
       await FirebaseAuth.instance.signOut();
-      Get.offAll(() => const OnBoardingScreens());
+      Get.offAll(() => const LoginPhoneScreen());
     } catch (_) {
       if (context.mounted) {
         ScaffoldMessenger.of(context).showSnackBar(

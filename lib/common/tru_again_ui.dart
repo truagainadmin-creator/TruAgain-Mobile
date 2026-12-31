@@ -166,8 +166,10 @@ class TruAgainAppBar extends StatelessWidget implements PreferredSizeWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Asks this screen's own route. Navigator.canPop also counts a screen that
+    // is open on top, which left a back button on the main tabs.
     final bool shouldShowLeading = showBackButton &&
-        (onBackPressed != null || Navigator.of(context).canPop());
+        (onBackPressed != null || (ModalRoute.of(context)?.canPop ?? false));
 
     return AppBar(
       backgroundColor: backgroundColor,
@@ -879,3 +881,41 @@ Future<void> showTruAgainActionSheet({
     },
   );
 }
+
+/// Asks the member to confirm. Returns false when they cancel or tap outside.
+Future<bool> showTruAgainConfirm(
+  BuildContext context, {
+  required String title,
+  required String message,
+  required String confirmLabel,
+}) async {
+  final confirmed = await showDialog<bool>(
+    context: context,
+    builder: (dialogContext) => AlertDialog(
+      title: Text(title),
+      content: Text(message),
+      actions: [
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(false),
+          child: const Text('Cancel'),
+        ),
+        TextButton(
+          onPressed: () => Navigator.of(dialogContext).pop(true),
+          child: Text(
+            confirmLabel,
+            style: const TextStyle(color: TruAgainUI.danger),
+          ),
+        ),
+      ],
+    ),
+  );
+  return confirmed ?? false;
+}
+
+/// The same question for members and admins before they are signed out.
+Future<bool> confirmLogout(BuildContext context) => showTruAgainConfirm(
+      context,
+      title: 'Log out?',
+      message: 'You will need to log in again to use TruAgain.',
+      confirmLabel: 'Log out',
+    );

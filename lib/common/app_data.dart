@@ -1,5 +1,4 @@
 import 'package:shared_preferences/shared_preferences.dart';
-import 'package:intl/intl.dart';
 import 'dart:convert';
 
 class AppData {
@@ -19,10 +18,8 @@ class AppData {
   bool? signatureSaved;
 
   Future<void> saveScores() async {
-    print('SAVING IT HERE ===== $transunionScore $experianScore $equifaxScore');
-
-    saveCurrentDate();
     final prefs = await SharedPreferences.getInstance();
+    if (date != null) await prefs.setString('savedDate', date!);
     if (transunionScore != null) {
       await prefs.setString('transunionScore', transunionScore!);
     }
@@ -35,8 +32,6 @@ class AppData {
   }
 
   Future<void> saveExtractedText() async {
-    print('SAVING IT HERE =====');
-
     final prefs = await SharedPreferences.getInstance();
 
     // Save each value
@@ -88,17 +83,6 @@ class AppData {
     } else {
       equifaxScore = equifaxScoreTemp;
     }
-  }
-
-  static Future<void> saveCurrentDate() async {
-    final prefs = await SharedPreferences.getInstance();
-
-    // Get the current date and format it as "November 16"
-    DateTime now = DateTime.now();
-    String formattedDate = DateFormat('MMMM d').format(now);
-
-    // Save the formatted date in shared preferences
-    await prefs.setString('savedDate', formattedDate);
   }
 
   Future<void> saveSignatureStatus(bool saved) async {

@@ -1,5 +1,7 @@
+import 'dart:async';
 import 'dart:developer';
 import 'dart:io';
+import 'package:truagain/common/app_message.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:file_picker/file_picker.dart';
@@ -74,7 +76,7 @@ class PostsContoller extends GetxController {
     log(FirebaseAuth.instance.currentUser!.email.toString());
 
     if (currentUser.value == null) {
-      Get.snackbar('Error', 'No authenticated user.');
+      showAppMessage('Error', 'No authenticated user.', isError: true);
       return;
     }
     log(avatar);
@@ -99,8 +101,7 @@ class PostsContoller extends GetxController {
     List<MediaAttachment> mediaAttachments = [];
     if (mediaFiles != null && mediaFiles.isNotEmpty) {
       try {
-        Get.snackbar('Uploading', 'Uploading media files...',
-            snackPosition: SnackPosition.TOP);
+        showAppMessage('Uploading', 'Uploading media files...');
         
         final uploaded = await Future.wait(
           List.generate(
@@ -111,8 +112,7 @@ class PostsContoller extends GetxController {
         mediaAttachments.addAll(uploaded.whereType<MediaAttachment>());
       } catch (e) {
         log('Failed to upload media: $e');
-        Get.snackbar('Error', 'Failed to upload media. Please try again.',
-            snackPosition: SnackPosition.TOP);
+        showAppMessage('Error', 'Failed to upload media. Please try again.', isError: true);
         return;
       }
     }
@@ -137,12 +137,10 @@ class PostsContoller extends GetxController {
     try {
       await _firestore.collection('posts').doc(postId).set(post.toMap());
       Get.back();
-      Get.snackbar('Success', 'Post created successfully',
-          snackPosition: SnackPosition.TOP);
+      showAppMessage('Success', 'Post created successfully');
     } catch (e) {
       log('Failed to create post: $e');
-      Get.snackbar('Error', 'Failed to create post. Please try again.',
-          snackPosition: SnackPosition.TOP);
+      showAppMessage('Error', 'Failed to create post. Please try again.', isError: true);
     }
   }
 
@@ -159,11 +157,13 @@ class PostsContoller extends GetxController {
       
       // Create unique filename
       String fileName = '${postId}_${index}_${file.name}';
-      String storagePath = 'posts/$postId/$fileName';
+      // The storage rules accept only names that start with the member's own id.
+      String storagePath = 'post_media/${currentUser.value!.id}_$fileName';
       
       // Upload file to Firebase Storage
       File uploadFile = File(file.path!);
-      TaskSnapshot uploadTask = await _storage.ref(storagePath).putFile(uploadFile);
+      TaskSnapshot uploadTask = await _storage.ref(storagePath).putFile(
+          uploadFile, SettableMetadata(contentType: _getMimeType(file)));
       String downloadUrl = await uploadTask.ref.getDownloadURL();
       
       // Generate thumbnail for videos if needed
@@ -231,7 +231,9 @@ class PostsContoller extends GetxController {
       case '.docx':
         return 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
       default:
-        return null;
+        final type = _getMediaType(file);
+        if (type == MediaType.document) return null;
+        return '${type.name}/${extension.substring(1)}';
     }
   }
 
@@ -245,32 +247,63 @@ class PostsContoller extends GetxController {
             .collection('posts')
             .orderBy('createdAt', descending: true);
 
-    return baseQuery.snapshots().asyncMap((postsSnapshot) async {
-      List<String> blockedUsers =
-          List<String>.from(currentUser.value?.blockedUsers ?? const []);
+    if (currentUserId == null) return Stream.value([]);
 
-      if (currentUser.value == null &&
-          currentUserId != null &&
-          currentUserId.isNotEmpty) {
-        final userDoc =
-            await _firestore.collection('users').doc(currentUserId).get();
-        if (userDoc.exists && userDoc.data() != null) {
-          final userData = userDoc.data() as Map<String, dynamic>;
-          blockedUsers = List<String>.from(userData['blockedUsers'] ?? []);
+    // Follows both the posts and this member's own blocks, so a blocked
+    // member's posts leave the feed right away.
+    List<PostModel>? allPosts;
+    Set<String>? blockedIds;
+    final subscriptions = <StreamSubscription>[];
+    late final StreamController<List<PostModel>> controller;
+
+    void emitVisiblePosts() {
+      final posts = allPosts;
+      final blocked = blockedIds;
+      if (posts == null || blocked == null || controller.isClosed) return;
+      controller.add(posts
+          .where((post) =>
+              !blocked.contains(post.userId) &&
+              !post.reportedBy.contains(currentUserId))
+          .toList());
+    }
+
+    controller = StreamController<List<PostModel>>(
+      onListen: () {
+        subscriptions.add(baseQuery.snapshots().listen((snapshot) {
+          final posts = snapshot.docs
+              .map((doc) => PostModel.fromMap(doc.data()))
+              .toList();
+          if (approvedOnly) {
+            posts.sort((a, b) => b.createdAt.compareTo(a.createdAt));
+          }
+          allPosts = posts;
+          emitVisiblePosts();
+        }, onError: controller.addError));
+        subscriptions.add(_firestore
+            .collection('users')
+            .doc(currentUserId)
+            .snapshots()
+            .listen((snapshot) {
+          final nextBlocked =
+              Set<String>.from(snapshot.data()?['blockedUsers'] ?? []);
+          // Most changes to this record only save activity, so skip them.
+          final previous = blockedIds;
+          if (previous != null &&
+              previous.length == nextBlocked.length &&
+              previous.containsAll(nextBlocked)) {
+            return;
+          }
+          blockedIds = nextBlocked;
+          emitVisiblePosts();
+        }, onError: controller.addError));
+      },
+      onCancel: () async {
+        for (final subscription in subscriptions) {
+          await subscription.cancel();
         }
-      }
-
-      final List<PostModel> posts = postsSnapshot.docs
-          .map((doc) => PostModel.fromMap(doc.data()))
-          .where((post) => !blockedUsers.contains(post.userId))
-          .toList();
-
-      if (approvedOnly) {
-        posts.sort((a, b) => b.createdAt.compareTo(a.createdAt));
-      }
-
-      return posts;
-    });
+      },
+    );
+    return controller.stream;
   }
 
   /// Changes a post's comments on top of the newest saved copy, so two people
@@ -293,7 +326,7 @@ class PostsContoller extends GetxController {
   Future<void> toggleLikeComment(String postId, String commentId) async {
     final userId = currentUser.value?.id;
     if (userId == null) {
-      Get.snackbar('Error', 'No authenticated user.');
+      showAppMessage('Error', 'No authenticated user.', isError: true);
       return;
     }
 
@@ -304,7 +337,7 @@ class PostsContoller extends GetxController {
       );
     } catch (e) {
       log('Failed to toggle like: $e');
-      Get.snackbar('Error', 'Failed to update your like. Please try again.');
+      showAppMessage('Error', 'Failed to update your like. Please try again.', isError: true);
     }
   }
 
@@ -312,7 +345,7 @@ class PostsContoller extends GetxController {
       String postId, String parentCommentId, String replyId) async {
     final userId = currentUser.value?.id;
     if (userId == null) {
-      Get.snackbar('Error', 'No authenticated user.');
+      showAppMessage('Error', 'No authenticated user.', isError: true);
       return;
     }
 
@@ -324,7 +357,7 @@ class PostsContoller extends GetxController {
       );
     } catch (e) {
       log('Failed to toggle like: $e');
-      Get.snackbar('Error', 'Failed to update your like. Please try again.');
+      showAppMessage('Error', 'Failed to update your like. Please try again.', isError: true);
     }
   }
 
@@ -343,7 +376,7 @@ class PostsContoller extends GetxController {
   Future<void> addReply(
       String postId, String parentCommentId, String replyText) async {
     if (currentUser.value == null) {
-      Get.snackbar('Error', 'No authenticated user.');
+      showAppMessage('Error', 'No authenticated user.', isError: true);
       return;
     }
 
@@ -365,7 +398,7 @@ class PostsContoller extends GetxController {
         (comments) => addReplyTo(comments, parentCommentId, reply.toMap()),
       );
     } catch (e) {
-      Get.snackbar('Error', 'Failed to add reply!! Something went wrong');
+      showAppMessage('Error', 'Failed to add reply!! Something went wrong', isError: true);
       log(e.toString());
     }
   }
@@ -485,7 +518,7 @@ class PostsContoller extends GetxController {
       );
     } catch (e) {
       log('Failed to add comment: $e');
-      Get.snackbar('Error', 'Failed to add your comment. Please try again.');
+      showAppMessage('Error', 'Failed to add your comment. Please try again.', isError: true);
     }
   }
 
@@ -504,12 +537,12 @@ class PostsContoller extends GetxController {
 
   Future<void> toggleFollowUser(String targetUserId, bool isFollowing) async {
     if (currentUser.value == null) {
-      Get.snackbar('Error', 'No authenticated user.');
+      showAppMessage('Error', 'No authenticated user.', isError: true);
       return;
     }
 
     if (currentUser.value!.id == targetUserId) {
-      Get.snackbar('Error', 'You cannot follow/unfollow yourself.');
+      showAppMessage('Error', 'You cannot follow/unfollow yourself.', isError: true);
       return;
     }
 
@@ -566,52 +599,87 @@ class PostsContoller extends GetxController {
       update([targetUserId]);
     } catch (e) {
       String action = isFollowing ? 'unfollow' : 'follow';
-      Get.snackbar('Error', 'Failed to $action user. Please try again.');
+      showAppMessage('Error', 'Failed to $action user. Please try again.', isError: true);
       log(e.toString());
     }
   }
 
-  // Stream of all users (matching web FratHouse exclusions: blocked users & reported authors)
-  Stream<List<UserModel>>? getUsersStream() {
+  // Community members, without the ones this member blocked or reported.
+  // Follows both the member list and this member's own blocks.
+  Stream<List<UserModel>> getUsersStream() {
     final String? currentUserId = _auth.currentUser?.uid;
+    if (currentUserId == null) return Stream.value([]);
 
-    return _firestore.collection('users').snapshots().asyncMap((usersSnapshot) async {
-      final Set<String> excludedIds = <String>{};
+    List<UserModel>? members;
+    Set<String>? blockedIds;
+    final subscriptions = <StreamSubscription>[];
+    late final StreamController<List<UserModel>> controller;
 
-      // Parse all users once and reuse the current user's doc from the same snapshot
-      final List<UserModel> parsedUsers = usersSnapshot.docs
-          .map((doc) => UserModel.fromMap(doc.data(), documentId: doc.id))
-          .toList();
-
-      if (currentUserId != null && currentUserId.isNotEmpty) {
-        for (final u in parsedUsers) {
-          if (u.id == currentUserId) {
-            excludedIds.addAll(u.blockedUsers);
-            break;
-          }
-        }
-
-        final reportedPostsSnapshot = await _firestore
+    Future<void> emitVisibleMembers() async {
+      final allMembers = members;
+      final blocked = blockedIds;
+      if (allMembers == null || blocked == null) return;
+      try {
+        final reportedPosts = await _firestore
             .collection('posts')
             .where('reportedBy', arrayContains: currentUserId)
             .get();
-        for (final doc in reportedPostsSnapshot.docs) {
-          final authorId = (doc.data()['userId'] ?? '').toString().trim();
-          if (authorId.isNotEmpty) {
-            excludedIds.add(authorId);
-          }
-        }
+        final hiddenIds = {
+          ...blocked,
+          for (final doc in reportedPosts.docs)
+            (doc.data()['userId'] ?? '').toString().trim(),
+        };
+        if (controller.isClosed) return;
+        controller.add(
+            allMembers.where((user) => !hiddenIds.contains(user.id)).toList());
+      } catch (e) {
+        if (!controller.isClosed) controller.addError(e);
       }
+    }
 
-      return parsedUsers.where((user) => !excludedIds.contains(user.id)).toList();
-    });
+    controller = StreamController<List<UserModel>>(
+      onListen: () {
+        subscriptions.add(_firestore
+            .collection('public_profiles')
+            .snapshots()
+            .listen((snapshot) {
+          members = snapshot.docs
+              .map((doc) => UserModel.fromMap(doc.data(), documentId: doc.id))
+              .toList();
+          emitVisibleMembers();
+        }, onError: controller.addError));
+        subscriptions.add(_firestore
+            .collection('users')
+            .doc(currentUserId)
+            .snapshots()
+            .listen((snapshot) {
+          final nextBlocked =
+              Set<String>.from(snapshot.data()?['blockedUsers'] ?? []);
+          // Most changes to this record only save activity, so skip them.
+          final previous = blockedIds;
+          if (previous != null &&
+              previous.length == nextBlocked.length &&
+              previous.containsAll(nextBlocked)) {
+            return;
+          }
+          blockedIds = nextBlocked;
+          emitVisibleMembers();
+        }, onError: controller.addError));
+      },
+      onCancel: () async {
+        for (final subscription in subscriptions) {
+          await subscription.cancel();
+        }
+      },
+    );
+    return controller.stream;
   }
 
   Future<UserModel?> getUserById(String userId) async {
     try {
       log('Fetching user with ID: $userId');
       DocumentSnapshot userSnapshot =
-          await _firestore.collection('users').doc(userId).get();
+          await _firestore.collection('public_profiles').doc(userId).get();
       
       if (userSnapshot.exists && userSnapshot.data() != null) {
         Map<String, dynamic> userData = userSnapshot.data() as Map<String, dynamic>;

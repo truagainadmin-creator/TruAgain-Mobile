@@ -3,6 +3,8 @@
 import 'dart:convert';
 import 'dart:developer';
 import 'dart:io';
+import 'package:truagain/common/app_message.dart';
+import 'package:truagain/constants/environment.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
@@ -87,10 +89,9 @@ class ProfileController extends GetxController {
         }
       });
 
-      Get.snackbar('Success', 'Content filter settings updated.');
+      showAppMessage('Success', 'Content filter settings updated.');
     } catch (e) {
-      Get.snackbar(
-          'Error', 'Failed to update content filter settings. Please try again.');
+      showAppMessage('Error', 'Failed to update content filter settings. Please try again.', isError: true);
       log('Error updating content filter: $e');
     } finally {
       isLoading.value = false;
@@ -132,10 +133,7 @@ class ProfileController extends GetxController {
       await user.reauthenticateWithCredential(credential);
       return true;
     } catch (e) {
-      Get.snackbar(
-        'Error',
-        'We could not confirm it is you. Check your details and try again.',
-      );
+      showAppMessage('Error', 'We could not confirm it is you. Check your details and try again.', isError: true);
       log(e.toString());
       return false;
     } finally {
@@ -152,7 +150,11 @@ class ProfileController extends GetxController {
       Reference storageRef =
           _storage.ref().child('user_avatars').child(uid).child(fileName);
 
-      UploadTask uploadTask = storageRef.putFile(file);
+      // Android sends no file type by itself, and the storage rules check it.
+      final extension = path.extension(fileName).toLowerCase().replaceFirst('.', '');
+      final imageType = extension.isEmpty || extension == 'jpg' ? 'jpeg' : extension;
+      UploadTask uploadTask = storageRef.putFile(
+          file, SettableMetadata(contentType: 'image/$imageType'));
       TaskSnapshot snapshot = await uploadTask;
 
       String downloadURL = await snapshot.ref.getDownloadURL();
@@ -184,8 +186,7 @@ class ProfileController extends GetxController {
       // Optionally, notify the UI about the successful upload
       return downloadURL;
     } catch (e) {
-      Get.snackbar('Error', 'Failed to upload image.',
-          snackPosition: SnackPosition.TOP);
+      showAppMessage('Error', 'Failed to upload image.', isError: true);
       log(e.toString());
       return null;
     } finally {
@@ -201,8 +202,7 @@ class ProfileController extends GetxController {
       await _auth.sendPasswordResetEmail(email: email);
       // Consider handling success in the UI layer
     } catch (e) {
-      Get.snackbar('Error', 'Failed to send password reset email.',
-          snackPosition: SnackPosition.TOP);
+      showAppMessage('Error', 'Failed to send password reset email.', isError: true);
       log(e.toString());
     } finally {
       isLoading.value = false;
@@ -218,10 +218,7 @@ class ProfileController extends GetxController {
         // Send the email verification link
         await _auth.currentUser!.verifyBeforeUpdateEmail(email);
 
-        Get.snackbar(
-          'Email Verification',
-          'A verification link has been sent to your new email address. Please verify it.',
-        );
+        showAppMessage('Email Verification', 'A verification link has been sent to your new email address. Please verify it.');
 
         // Wait for email verification (bounded to 5 minutes)
         bool isEmailVerified = false;
@@ -239,7 +236,7 @@ class ProfileController extends GetxController {
         if (isEmailVerified) {
           return true;
         } else {
-          Get.snackbar('Error', 'Email verification failed. Please try again.');
+          showAppMessage('Error', 'Email verification failed. Please try again.', isError: true);
           return false;
         }
       } else {
@@ -247,7 +244,7 @@ class ProfileController extends GetxController {
         return true;
       }
     } catch (e) {
-      Get.snackbar('Error', 'Failed to send verification. Please try again.');
+      showAppMessage('Error', 'Failed to send verification. Please try again.', isError: true);
       log(e.toString());
       return false;
     }
@@ -258,6 +255,9 @@ class ProfileController extends GetxController {
     String? password,
     required String SSN,
     required String address,
+    required String city,
+    required String state,
+    required String zipCode,
     required String dateOfBirth,
     required String gender,
     File? profileImage,
@@ -275,6 +275,9 @@ class ProfileController extends GetxController {
       Map<String, dynamic> updateData = {
         'name': fullName,
         'address': address,
+        'City': city,
+        'state': state,
+        'ZIPCode': zipCode,
         'dateOfBirth': dateOfBirth,
         'gender': gender,
       };
@@ -289,9 +292,9 @@ class ProfileController extends GetxController {
       await _firestore.collection('users').doc(uid).update(updateData);
 
       await fetchUser();
-      Get.snackbar('Success', 'Profile updated successfully.');
+      showAppMessage('Success', 'Profile updated successfully.');
     } catch (e) {
-      Get.snackbar('Error', 'Failed to update profile. Please try again.');
+      showAppMessage('Error', 'Failed to update profile. Please try again.', isError: true);
       log(e.toString());
     } finally {
       isLoading.value = false;
@@ -396,7 +399,7 @@ class ProfileController extends GetxController {
       });
 
       log("Subscription status updated successfully for user: $userId");
-      // Get.snackbar("Oops",
+      // showAppMessage("Oops",
       //     "Your Subscription has ended, Your Session has expired you need to login again!");
       // _auth.signOut();
     } catch (error) {
@@ -458,54 +461,28 @@ class ProfileController extends GetxController {
     }
   }
 
-  /// Delete the user's account and related data
+  /// Deletes the account through the server, which first stops the
+  /// subscription and then removes the login and all saved records.
   Future<void> deleteAccount() async {
     try {
       isLoading.value = true;
       final User? user = _auth.currentUser;
       if (user == null) throw Exception('User not authenticated');
 
-      final String uid = user.uid;
+      final response = await http
+          .post(
+            Uri.parse('${Environment.apiBaseUrl}/delete-user'),
+            headers: {
+              'Content-Type': 'application/json',
+              'Authorization': 'Bearer ${await user.getIdToken()}',
+            },
+            body: jsonEncode({'userId': user.uid}),
+          )
+          .timeout(const Duration(seconds: 60));
 
-      // 1 & 2. Fetch and batch-delete user posts and comments
-      final snapshots = await Future.wait([
-        _firestore.collection('posts').where('userId', isEqualTo: uid).get(),
-        _firestore.collection('comments').where('userId', isEqualTo: uid).get(),
-      ]);
-
-      final docsToDelete = [
-        ...snapshots[0].docs,
-        ...snapshots[1].docs,
-      ];
-      for (int i = 0; i < docsToDelete.length; i += 450) {
-        final batch = _firestore.batch();
-        final end = (i + 450).clamp(0, docsToDelete.length);
-        for (int j = i; j < end; j++) {
-          batch.delete(docsToDelete[j].reference);
-        }
-        await batch.commit();
+      if (response.statusCode != 200) {
+        throw Exception('Server answered ${response.statusCode}');
       }
-
-      // 3. Delete user profile data from Firestore
-      await _firestore.collection('users').doc(uid).delete();
-
-      // 4. Delete user avatar from Storage if it exists
-      if (userModel.value?.userAvatar != null &&
-          userModel.value!.userAvatar.isNotEmpty) {
-        try {
-          // Extract the file path from the URL
-          String filePath =
-              userModel.value!.userAvatar.split('user_avatars/')[1];
-          await _storage.ref().child('user_avatars').child(filePath).delete();
-        } catch (storageError) {
-          // Continue with account deletion even if avatar deletion fails
-          log('Error deleting avatar: $storageError');
-        }
-      }
-
-      // 5. Delete the Firebase Auth user account
-      await user.delete();
-
       log('Account successfully deleted');
     } catch (e) {
       log('Error deleting account: $e');
@@ -574,18 +551,18 @@ class ProfileController extends GetxController {
         await updateSubscriptionStatusInFirestore(userId);
         await fetchUser(); // Refresh user data
         
-        Get.snackbar('Success', 'Subscription cancelled successfully');
+        showAppMessage('Success', 'Subscription cancelled successfully');
         return {'success': true, 'message': 'Subscription cancelled successfully'};
       } else {
         final errorData = jsonDecode(response.body);
         String errorMessage = errorData['error'] ?? 'Failed to cancel subscription';
         
-        Get.snackbar('Error', errorMessage);
+        showAppMessage('Error', errorMessage, isError: true);
         return {'success': false, 'message': errorMessage};
       }
     } catch (e) {
       log('Error cancelling subscription: $e');
-      Get.snackbar('Error', 'Failed to cancel subscription. Please try again.');
+      showAppMessage('Error', 'Failed to cancel subscription. Please try again.', isError: true);
       return {'success': false, 'message': 'Failed to cancel subscription'};
     } finally {
       isLoading.value = false;

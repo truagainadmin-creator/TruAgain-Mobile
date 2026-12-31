@@ -1,6 +1,5 @@
 import 'dart:io';
 
-import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:file_picker/file_picker.dart';
 import 'package:firebase_storage/firebase_storage.dart';
 import 'package:flutter/material.dart';
@@ -8,6 +7,7 @@ import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:get/get.dart';
 import 'package:path/path.dart' as path;
 import 'package:truagain/admin/widgets/admin_ui_components.dart';
+import 'package:truagain/auditorium/course_videos.dart';
 import 'package:truagain/auditorium/model/course_model.dart';
 import 'package:truagain/common/custom_loading_indicator.dart';
 import 'package:truagain/common/tru_again_network_image.dart';
@@ -29,11 +29,12 @@ class _EditCourseScreenState extends State<EditCourseScreen> {
   double thumbnailProgress = 0.0;
   bool isUpdating = false;
   bool hasNewThumbnail = false;
+  bool _areLessonsReady = false;
+  int _savedLessonCount = 0;
 
   late CourseModel course;
 
   final FirebaseStorage storage = FirebaseStorage.instance;
-  final FirebaseFirestore firestore = FirebaseFirestore.instance;
 
   @override
   void initState() {
@@ -45,20 +46,38 @@ class _EditCourseScreenState extends State<EditCourseScreen> {
     titleController.addListener(_onFieldChanged);
     descriptionController.addListener(_onFieldChanged);
 
-    courseFiles = course.files
-        .map(
-          (file) => CourseFileEdit(
-            id: UniqueKey().toString(),
-            originalTitle: file.title,
-            originalUrl: file.url,
-            titleController: TextEditingController(text: file.title)
-              ..addListener(_onFieldChanged),
-            file: null,
-            hasNewFile: false,
-            progress: 0.0,
-          ),
-        )
-        .toList();
+    _loadLessons();
+  }
+
+  /// The course list has only the lesson names, so the video links are loaded
+  /// here. Saving stays off until they are in place.
+  Future<void> _loadLessons() async {
+    try {
+      final lessons = await loadCourseVideos(course);
+      if (!mounted) return;
+      setState(() {
+        _savedLessonCount = lessons.length;
+        courseFiles = [
+          for (final lesson in lessons)
+            CourseFileEdit(
+              id: UniqueKey().toString(),
+              originalTitle: lesson.title,
+              originalUrl: lesson.url,
+              titleController: TextEditingController(text: lesson.title)
+                ..addListener(_onFieldChanged),
+              file: null,
+              hasNewFile: false,
+              progress: 0.0,
+            ),
+        ];
+        _areLessonsReady = true;
+      });
+    } catch (_) {
+      if (!mounted) return;
+      Navigator.of(context).pop();
+      showAdminSnack(context, 'We could not load the lessons. Please try again.',
+          isError: true);
+    }
   }
 
   void _onFieldChanged() {
@@ -66,10 +85,11 @@ class _EditCourseScreenState extends State<EditCourseScreen> {
   }
 
   bool get _hasChanges {
+    if (!_areLessonsReady) return false;
     if (hasNewThumbnail ||
         titleController.text.trim() != course.title.trim() ||
         descriptionController.text.trim() != course.description.trim() ||
-        courseFiles.length != course.files.length) {
+        courseFiles.length != _savedLessonCount) {
       return true;
     }
     for (final file in courseFiles) {
@@ -185,7 +205,7 @@ class _EditCourseScreenState extends State<EditCourseScreen> {
             await thumbnailSnapshot.ref.getDownloadURL();
       }
 
-      final List<Map<String, String>> updatedFiles = [];
+      final List<CourseFile> updatedFiles = [];
 
       for (final courseFile in courseFiles) {
         if (courseFile.hasNewFile && courseFile.file != null) {
@@ -213,21 +233,19 @@ class _EditCourseScreenState extends State<EditCourseScreen> {
           final TaskSnapshot taskSnapshot = await uploadTask;
           final String fileUrl = await taskSnapshot.ref.getDownloadURL();
 
-          updatedFiles.add({
-            'title': courseFile.titleController.text.trim(),
-            'url': fileUrl,
-          });
+          updatedFiles.add(CourseFile(
+            title: courseFile.titleController.text.trim(),
+            url: fileUrl,
+          ));
         } else {
-          updatedFiles.add({
-            'title': courseFile.titleController.text.trim(),
-            'url': courseFile.originalUrl,
-          });
+          updatedFiles.add(CourseFile(
+            title: courseFile.titleController.text.trim(),
+            url: courseFile.originalUrl,
+          ));
         }
       }
 
-      updatedData['files'] = updatedFiles;
-
-      await firestore.collection('courses').doc(course.id).update(updatedData);
+      await saveCourse(updatedData, updatedFiles, courseId: course.id);
 
       if (mounted) {
         Navigator.of(context).pop();

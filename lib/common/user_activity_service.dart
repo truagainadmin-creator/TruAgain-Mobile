@@ -3,6 +3,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/material.dart';
 import 'package:get/get.dart';
+import 'package:truagain/auth/services/admin_role.dart';
 
 class UserActivityService extends GetxController with WidgetsBindingObserver {
   final FirebaseFirestore _firestore = FirebaseFirestore.instance;
@@ -55,11 +56,27 @@ class UserActivityService extends GetxController with WidgetsBindingObserver {
       });
       
       log('User ${user.uid} set as active');
+      await _countToday(user);
     } catch (e) {
       log('Error setting user as active: $e');
     }
   }
   
+  String? _countedEntry;
+
+  /// Adds the member to today's active users, which the admin chart shows.
+  Future<void> _countToday(User user) async {
+    final today = DateTime.now().toUtc().toIso8601String().split('T').first;
+    final entry = '${today}_${user.uid}';
+    if (_countedEntry == entry || await hasAdminRole(user)) return;
+    await _firestore.collection('dailyActivity').doc(entry).set({
+      'id': user.uid,
+      'date': today,
+      'timestamp': FieldValue.serverTimestamp(),
+    });
+    _countedEntry = entry;
+  }
+
   /// Set user as inactive
   Future<void> _setUserInactive() async {
     try {

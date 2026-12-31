@@ -75,8 +75,14 @@ class DisputeModel {
   factory DisputeModel.fromMap(Map<String, dynamic> map) {
     Map<String, dynamic>? postGridResponse;
     if (map['postGridResponse'] != null) {
-      if (map['postGridResponse'] is Map) {
-        postGridResponse = Map<String, dynamic>.from(map['postGridResponse']);
+      final saved = map['postGridResponse'];
+      if (saved is List) {
+        // One entry for each mailed PDF. The screens show the first one.
+        if (saved.isNotEmpty) {
+          postGridResponse = Map<String, dynamic>.from(saved.first as Map);
+        }
+      } else if (saved is Map) {
+        postGridResponse = Map<String, dynamic>.from(saved);
       } else if (map['postGridResponse'] is String) {
         // If it's stored as a string, try to parse it as JSON
         try {

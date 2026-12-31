@@ -1,4 +1,5 @@
 import 'dart:developer';
+import 'package:truagain/common/app_message.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:get/get.dart';
@@ -84,7 +85,7 @@ class ReferralController extends GetxController {
     } catch (e) {
       log('Error fetching user referrals: $e');
       clearAllData();
-      Get.snackbar('Error', 'Failed to fetch referrals');
+      showAppMessage('Error', 'Failed to fetch referrals', isError: true);
     }
   }
 
@@ -102,10 +103,11 @@ class ReferralController extends GetxController {
       }
 
       final docs = await Future.wait(
-        uniqueIds.map((id) => _firestore.collection('users').doc(id).get()),
+        uniqueIds.map(_getReferredMember),
       );
       final users = docs
-          .where((doc) => doc.exists && doc.data() != null)
+          .nonNulls
+          .where((doc) => doc.data() != null)
           .map((doc) => ReferralUser.fromMap(doc.data()!, doc.id))
           .toList();
 
@@ -113,9 +115,21 @@ class ReferralController extends GetxController {
       log('Fetched ${users.length} referral user details');
     } catch (e) {
       log('Error fetching referral users details: $e');
-      Get.snackbar('Error', 'Failed to fetch user details');
+      showAppMessage('Error', 'Failed to fetch user details', isError: true);
     } finally {
       isLoading.value = false;
+    }
+  }
+
+  /// The full profile of a member this user referred, or null when it can no
+  /// longer be read, for example after that member deleted the account.
+  Future<DocumentSnapshot<Map<String, dynamic>>?> _getReferredMember(
+      String userId) async {
+    try {
+      return await _firestore.collection('users').doc(userId).get();
+    } catch (e) {
+      log('Referred member could not be read: $e');
+      return null;
     }
   }
 
@@ -184,18 +198,18 @@ class ReferralController extends GetxController {
       final eligibility = await checkEligibility(user);
 
       if (!eligibility.isPayoutEligible) {
-        Get.snackbar('Error', 'Payout not eligible');
+        showAppMessage('Error', 'Payout not eligible', isError: true);
         return false;
       }
 
       if (eligibility.isCurrentMonthPaid) {
-        Get.snackbar('Error', 'Payout already applied for current month');
+        showAppMessage('Error', 'Payout already applied for current month', isError: true);
         return false;
       }
 
       if (payoutType == PayoutType.cashPayout &&
           !eligibility.canGetCashPayouts) {
-        Get.snackbar('Error', 'You do not qualify for cash payouts');
+        showAppMessage('Error', 'You do not qualify for cash payouts', isError: true);
         return false;
       }
 
@@ -216,7 +230,7 @@ class ReferralController extends GetxController {
 
       await _firestore.collection('payouts').add(payoutData.toMap());
 
-      Get.snackbar('Success', 'Payout applied successfully');
+      showAppMessage('Success', 'Payout applied successfully');
 
       // Refresh eligibility status
       eligibilityStatus.value = await checkEligibility(user);
@@ -224,7 +238,7 @@ class ReferralController extends GetxController {
       return true;
     } catch (e) {
       log('Error applying for payout: $e');
-      Get.snackbar('Error', 'Failed to apply for payout');
+      showAppMessage('Error', 'Failed to apply for payout', isError: true);
       return false;
     } finally {
       isPayoutPending.value = false;
@@ -254,10 +268,10 @@ class ReferralController extends GetxController {
           .toSet()
           .toList();
       final refereeDocs = await Future.wait(
-        refereeIds.map((id) => _firestore.collection('users').doc(id).get()),
+        refereeIds.map(_getReferredMember),
       );
       final Map<String, Map<String, dynamic>> refereesById = {
-        for (final doc in refereeDocs) doc.id: doc.data() ?? {},
+        for (final doc in refereeDocs.nonNulls) doc.id: doc.data() ?? {},
       };
 
       final payouts = payoutsSnapshot.docs.map((doc) {
@@ -286,7 +300,7 @@ class ReferralController extends GetxController {
     } catch (e) {
       log('Error fetching user payouts: $e');
       userPayouts.clear();
-      Get.snackbar('Error', 'Failed to fetch payout data');
+      showAppMessage('Error', 'Failed to fetch payout data', isError: true);
     } finally {
       isLoading.value = false;
     }
@@ -303,10 +317,10 @@ class ReferralController extends GetxController {
       // Refresh payouts after update
       await fetchUserPayouts();
 
-      Get.snackbar('Success', 'Payout status updated');
+      showAppMessage('Success', 'Payout status updated');
     } catch (e) {
       log('Error updating payout status: $e');
-      Get.snackbar('Error', 'Failed to update payout status');
+      showAppMessage('Error', 'Failed to update payout status', isError: true);
     }
   }
 

@@ -2,6 +2,7 @@ import 'dart:developer';
 import 'dart:ui' as ui;
 import 'dart:typed_data';
 import 'dart:io';
+import 'package:truagain/common/app_message.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_screenutil/flutter_screenutil.dart';
 import 'package:get/get.dart';
@@ -36,7 +37,7 @@ class _MembershipAgreementScreenState extends State<MembershipAgreementScreen> {
 
   void _proceedToSignature() {
     if (_nameController.text.trim().isEmpty) {
-      Get.snackbar('Error', 'Please enter your full name');
+      showAppMessage('Error', 'Please enter your full name', isError: true);
       return;
     }
     _showSignatureDialog();
@@ -173,8 +174,7 @@ class _MembershipAgreementScreenState extends State<MembershipAgreementScreen> {
                           try {
                             await signaturePadKey.currentState!.toImage();
                           } catch (e) {
-                            Get.snackbar(
-                                'Error', 'Please provide your signature');
+                            showAppMessage('Error', 'Please provide your signature', isError: true);
                             return;
                           }
 
@@ -253,12 +253,7 @@ class _MembershipAgreementScreenState extends State<MembershipAgreementScreen> {
       Navigator.of(context).pop(true);
     } catch (e) {
       log("Error saving signature: $e");
-      Get.snackbar(
-        'Error',
-        'Failed to save signature. Please try again.',
-        backgroundColor: Colors.red.shade100,
-        colorText: Colors.red.shade800,
-      );
+      showAppMessage('Error', 'Failed to save signature. Please try again.', isError: true);
     }
   }
 
@@ -500,7 +495,7 @@ class _MembershipAgreementScreenState extends State<MembershipAgreementScreen> {
 
   void _submitAgreement() async {
     if (_signatureImageUrl == null || _agreementPdfUrl == null) {
-      Get.snackbar('Error', 'Please provide your signature first');
+      showAppMessage('Error', 'Please provide your signature first', isError: true);
       _showSignatureDialog();
       return;
     }

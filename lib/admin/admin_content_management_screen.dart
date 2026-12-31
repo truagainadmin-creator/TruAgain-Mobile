@@ -7,6 +7,7 @@ import 'package:truagain/admin/upload_book_screen.dart';
 import 'package:truagain/admin/upload_course_screen.dart';
 import 'package:truagain/admin/widgets/admin_ui_components.dart';
 import 'package:truagain/auditorium/model/book_model.dart';
+import 'package:truagain/auditorium/course_videos.dart';
 import 'package:truagain/auditorium/model/course_model.dart';
 import 'package:truagain/common/custom_loading_indicator.dart';
 import 'package:truagain/common/tru_again_network_image.dart';
@@ -59,7 +60,11 @@ class _AdminLibraryViewState extends State<AdminLibraryView> {
   Future<void> _deleteItem(String type, String id, String title) async {
     setState(() => _isDeleting = true);
     try {
-      await _firestore.collection(type).doc(id).delete();
+      if (type == 'courses') {
+        await deleteCourse(id);
+      } else {
+        await _firestore.collection(type).doc(id).delete();
+      }
       final storageRef = _storage.ref('$type/$title');
       final ListResult result = await storageRef.listAll();
       for (var item in result.items) {

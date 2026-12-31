@@ -30,6 +30,9 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
   String _initialFullName = "";
   String _initialEmail = "";
   String _initialAddress = "";
+  String _initialCity = "";
+  String _initialState = "";
+  String _initialZipCode = "";
   String _initialDob = "";
   String _initialGender = "";
   String _initialSsn = "";
@@ -42,6 +45,9 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
   // Password is optional; handle with care
   final TextEditingController _passwordController = TextEditingController();
   final TextEditingController _addressController = TextEditingController();
+  final TextEditingController _cityController = TextEditingController();
+  final TextEditingController _stateController = TextEditingController();
+  final TextEditingController _zipCodeController = TextEditingController();
   final TextEditingController _dobController = TextEditingController();
   final TextEditingController _genderController = TextEditingController();
   final TextEditingController _ssnController = TextEditingController();
@@ -63,6 +69,9 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
     return _imageFile != null ||
         _fullNameController.text.trim() != _initialFullName.trim() ||
         _addressController.text.trim() != _initialAddress.trim() ||
+        _cityController.text.trim() != _initialCity.trim() ||
+        _stateController.text.trim() != _initialState.trim() ||
+        _zipCodeController.text.trim() != _initialZipCode.trim() ||
         _dobController.text.trim() != _initialDob.trim() ||
         _genderController.text.trim() != _initialGender.trim() ||
         _ssnController.text.trim() != _initialSsn.trim() ||
@@ -81,6 +90,9 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
     _emailController.dispose();
     _passwordController.dispose();
     _addressController.dispose();
+    _cityController.dispose();
+    _stateController.dispose();
+    _zipCodeController.dispose();
     _dobController.dispose();
     _genderController.dispose();
     _ssnController.dispose();
@@ -281,6 +293,15 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
     _fullNameController.text = _initialFullName;
     _emailController.text = _initialEmail;
     _addressController.text = _initialAddress;
+    _initialCity = profileController.userModel.value?.city ?? "";
+    _initialState = profileController.userModel.value?.state ?? "";
+    _initialZipCode = profileController.userModel.value?.zipCode ?? "";
+    _cityController.text = _initialCity;
+    _stateController.text = _initialState;
+    _zipCodeController.text = _initialZipCode;
+    for (final field in [_cityController, _stateController, _zipCodeController]) {
+      field.addListener(_onFieldChanged);
+    }
     _dobController.text = _initialDob;
     _genderController.text = _initialGender;
     _ssnController.text = _initialSsn;
@@ -300,7 +321,10 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
       case '':
         return 'Checking...';
       case 'nosubscription':
-        return 'No subscription';
+        // Members added by an admin are active without a payment record.
+        return profileController.userModel.value?.isSubscribed == true
+            ? 'Active'
+            : 'No subscription';
       case 'error':
         return 'Could not check status';
       default:
@@ -392,17 +416,31 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
     String password = _passwordController.text.trim();
     String ssn = _ssnController.text.trim();
     String address = _addressController.text.trim();
+    String city = _cityController.text.trim();
+    String state = _stateController.text.trim();
+    String zipCode = _zipCodeController.text.trim();
     String dateOfBirth = _dobController.text.trim();
     String gender = _genderController.text.trim();
 
     // Basic validation - SSN is optional but if provided must be 9 digits
     if (fullName.isEmpty ||
         address.isEmpty ||
+        city.isEmpty ||
+        state.isEmpty ||
         dateOfBirth.isEmpty ||
         gender.isEmpty) {
       showTruAgainSnack(
         context,
         'Please fill in all required fields.',
+        isError: true,
+      );
+      return;
+    }
+
+    if (zipCode.length < 5) {
+      showTruAgainSnack(
+        context,
+        'Enter a ZIP code with at least 5 characters.',
         isError: true,
       );
       return;
@@ -453,6 +491,9 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
       password: isPasswordChanged ? password : null,
       SSN: ssn,
       address: address,
+      city: city,
+      state: state,
+      zipCode: zipCode,
       dateOfBirth: dateOfBirth,
       gender: gender,
       profileImage: _imageFile,
@@ -668,11 +709,34 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
                 title: 'Residential Address',
                 subtitle:
                     'Current mailing address for credit bureau correspondence.',
-                child: _buildInputField(
-                  isRequired: true,
-                  label: 'Street / Full Address',
-                  controller: _addressController,
-                  icon: Icons.location_on_outlined,
+                child: Column(
+                  children: [
+                    _buildInputField(
+                      isRequired: true,
+                      label: 'Street Address',
+                      controller: _addressController,
+                      icon: Icons.location_on_outlined,
+                    ),
+                    _buildInputField(
+                      isRequired: true,
+                      label: 'City',
+                      controller: _cityController,
+                      icon: Icons.location_city_outlined,
+                    ),
+                    _buildInputField(
+                      isRequired: true,
+                      label: 'State',
+                      controller: _stateController,
+                      icon: Icons.map_outlined,
+                      hintText: 'For example IL',
+                    ),
+                    _buildInputField(
+                      isRequired: true,
+                      label: 'ZIP Code',
+                      controller: _zipCodeController,
+                      icon: Icons.markunread_mailbox_outlined,
+                    ),
+                  ],
                 ),
               ),
               SizedBox(height: 14.h),
@@ -878,16 +942,8 @@ class _ProfileDetailScreenState extends State<ProfileDetailScreen> {
           child: Row(
             children: [
               Text(
-                'SSN',
+                'SSN (optional)',
                 style: TextStyle(fontSize: 14.sp, fontWeight: FontWeight.w400),
-              ),
-              Text(
-                ' *',
-                style: TextStyle(
-                  fontSize: 14.sp,
-                  fontWeight: FontWeight.w400,
-                  color: Colors.red,
-                ),
               ),
             ],
           ),

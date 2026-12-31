@@ -107,6 +107,13 @@ class _ReferralOverviewScreenState extends State<ReferralOverviewScreen> {
         .length;
   }
 
+  /// The last finished step: -1 for none, 1 for a used link, 2 for a
+  /// successful referral.
+  int _getReferralStep() {
+    if (_getQualifiedReferralsCount() > 0) return 2;
+    return _referralController.referralUsers.isEmpty ? -1 : 1;
+  }
+
   /// Calculate total earnings based on qualified referrals
   int _getTotalEarnings() {
     // Get the payouts from _referralController, sum all of them and return here
@@ -546,7 +553,7 @@ class _ReferralOverviewScreenState extends State<ReferralOverviewScreen> {
                           ),
                         ),
                         SizedBox(height: 14.h),
-                        const ReferralProgressBar(currentStep: 3),
+                        ReferralProgressBar(currentStep: _getReferralStep()),
                         SizedBox(height: 14.h),
                         Container(
                           padding: EdgeInsets.all(12.w),
@@ -884,7 +891,7 @@ class _EmptyReferralCard extends StatelessWidget {
 }
 
 class ReferralProgressBar extends StatelessWidget {
-  final int currentStep; // 0, 1, or 2
+  final int currentStep; // The last finished step, or -1 for none
 
   const ReferralProgressBar({Key? key, required this.currentStep})
       : super(key: key);

@@ -1,6 +1,8 @@
 import 'dart:developer';
 import 'dart:io';
 import 'dart:typed_data';
+import 'package:truagain/common/app_data.dart';
+import 'package:truagain/common/app_message.dart';
 import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_storage/firebase_storage.dart';
@@ -11,11 +13,11 @@ import 'package:get/get.dart';
 import 'package:path_provider/path_provider.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:truagain/auth/services/phone_account.dart';
+import 'package:truagain/auth/services/referral_check.dart';
 import 'package:truagain/auth/view/login_phone.dart';
 import 'package:truagain/auth/view/otp_screen.dart';
 import 'package:truagain/auth/view/combined_signup.dart';
 import 'package:truagain/auth/view/auth_page.dart';
-import 'package:truagain/onboarding_screens/on_boarding.dart';
 import 'package:truagain/profile/controller/profile_controller.dart';
 import 'package:truagain/referal/view/deep_linking/deep_linking_utills.dart';
 import 'package:truagain/referal/view/deep_linking/deferred_deep_linking.dart';
@@ -124,8 +126,7 @@ class AuthController extends GetxController {
           final userDoc = await _firestore.collection('users').doc(currentUser.uid).get();
           if (userDoc.exists) {
             // User already exists in Firestore, redirect to login
-            Get.snackbar('Account Exists',
-                'This phone number is already registered. Please login instead.');
+            showAppMessage('Account Exists', 'This phone number is already registered. Please login instead.');
             Get.to(() => const LoginPhoneScreen());
             return;
           } else {
@@ -163,8 +164,7 @@ class AuthController extends GetxController {
 
             // If this is an existing user trying to sign up again
             if (userDoc.exists) {
-              Get.snackbar('Account Exists',
-                  'This phone number is already registered. Please login instead.');
+              showAppMessage('Account Exists', 'This phone number is already registered. Please login instead.');
               // Sign out from the current session
               await _auth.signOut();
               // Redirect to login screen
@@ -183,17 +183,17 @@ class AuthController extends GetxController {
              Get.to(() => const CombinedSignUpScreen());
           } catch (e) {
             log('Automatic sign-in failed: $e');
-            Get.snackbar('Error', 'Automatic sign-in failed. Please try again.');
+            showAppMessage('Error', 'Automatic sign-in failed. Please try again.', isError: true);
           }
         },
         verificationFailed: (FirebaseAuthException e) {
           log('Verification Failed: ${e.code} - ${e.message}');
-          Get.snackbar('Error', e.message ?? 'Phone verification failed');
+          showAppMessage('Error', e.message ?? 'Phone verification failed', isError: true);
         },
         codeSent: (String verificationId, int? resendToken) {
           log('Code sent. Verification ID: $verificationId');
           this.verificationId.value = verificationId;
-          Get.snackbar('OTP Sent', 'Please check your phone for the OTP');
+          showAppMessage('OTP Sent', 'Please check your phone for the OTP');
           this.phoneCode.value = phonecode;
           this.phoneNumber.value = phonenumber;
           Get.to(const OtpScreen(login: false));
@@ -206,7 +206,7 @@ class AuthController extends GetxController {
       );
     } catch (e) {
       log('Error during phone sign-up: $e');
-      Get.snackbar('Error', 'Failed to sign up with phone. Please try again.');
+      showAppMessage('Error', 'Failed to sign up with phone. Please try again.', isError: true);
     }
   }
 
@@ -217,7 +217,7 @@ class AuthController extends GetxController {
 
       // Validate OTP length
       if (otpCode.length != 6) {
-        Get.snackbar('Error', 'Please enter a valid 6-digit OTP');
+        showAppMessage('Error', 'Please enter a valid 6-digit OTP', isError: true);
         return;
       }
 
@@ -266,7 +266,7 @@ class AuthController extends GetxController {
             log('Auth token saved to shared preferences');
 
             // User exists, go to home screen
-            Get.snackbar('Success', 'Logged in successfully');
+            showAppMessage('Success', 'Logged in successfully');
 
             // Force refresh the profile controller to load the correct user data
             final profileController = Get.find<ProfileController>();
@@ -283,7 +283,7 @@ class AuthController extends GetxController {
             Get.offAll(() => const AuthPage(), predicate: (_) => false);
           } else {
             // User doesn't exist in database yet
-            Get.snackbar('Error', 'Account not found. Please sign up first.');
+            showAppMessage('Error', 'Account not found. Please sign up first.', isError: true);
             // Sign out since the account doesn't exist in our database
             await _auth.signOut();
             Get.offAll(() => const CombinedSignUpScreen(), predicate: (_) => false);
@@ -292,20 +292,19 @@ class AuthController extends GetxController {
           // Signup flow
           if (userDoc.exists) {
             // User already exists, redirect to login
-            Get.snackbar('Account Exists',
-                'This phone number is already registered. Please login instead.');
+            showAppMessage('Account Exists', 'This phone number is already registered. Please login instead.');
             await _auth.signOut();
             Get.offAll(() => const LoginPhoneScreen(), predicate: (_) => false);
            } else {
              // New user, go to combined signup screen
-             Get.snackbar('Success', 'Phone number verified successfully');
+             showAppMessage('Success', 'Phone number verified successfully');
              Get.to(() => const CombinedSignUpScreen());
            }
         }
       }
     } catch (e) {
       log('OTP verification error: $e');
-      Get.snackbar('Error', 'Invalid OTP or Verification Failed');
+      showAppMessage('Error', 'Invalid OTP or Verification Failed', isError: true);
     }
   }
 
@@ -326,7 +325,7 @@ class AuthController extends GetxController {
 
       // // If user does not exist, show an error message and redirect to signup
       // if (userDocs.docs.isEmpty) {
-      //   Get.snackbar('Account Not Found', 'No account found with this phone number. Please sign up first.');
+      //   showAppMessage('Account Not Found', 'No account found with this phone number. Please sign up first.');
       //   Get.to(() => const SignUpScreen());
       //   return;
       // }
@@ -344,7 +343,7 @@ class AuthController extends GetxController {
       // if (hasIncompleteRegistration) {
       //   // User exists but registration is incomplete
       //   log('Found user with incomplete registration');
-      //   Get.snackbar('Registration Incomplete', 'Please complete your account setup by adding an email and password');
+      //   showAppMessage('Registration Incomplete', 'Please complete your account setup by adding an email and password');
       //   this.phoneCode.value = phoneCode;
       //   this.phoneNumber.value = phoneNumber;
       // }
@@ -364,30 +363,29 @@ class AuthController extends GetxController {
                   await _firestore.collection('users').doc(user.uid).get();
 
               if (userDoc.exists) {
-                Get.snackbar('Success', 'Logged in automatically');
+                showAppMessage('Success', 'Logged in automatically');
                 Get.offAll(() => const AuthPage());
               } else {
                 // User authenticated but no Firestore record exists
-                Get.snackbar('Error',
-                    'Account information missing. Please sign up first.');
+                showAppMessage('Error', 'Account information missing. Please sign up first.', isError: true);
                 await _auth.signOut();
                 Get.offAll(() => const CombinedSignUpScreen());
               }
             }
           } catch (e) {
             log('Automatic login failed: $e');
-            Get.snackbar('Error', 'Automatic login failed. Please try again.');
+            showAppMessage('Error', 'Automatic login failed. Please try again.', isError: true);
           }
         },
         verificationFailed: (FirebaseAuthException e) {
           log('Login verification failed: ${e.code} - ${e.message}');
-          Get.snackbar('Error', e.message ?? 'Phone verification failed');
+          showAppMessage('Error', e.message ?? 'Phone verification failed', isError: true);
         },
         codeSent: (String verificationId, int? resendToken) {
           this.verificationId.value = verificationId;
           this.phoneCode.value = phoneCode;
           this.phoneNumber.value = phoneNumber;
-          Get.snackbar('OTP Sent', 'Please check your phone for the OTP');
+          showAppMessage('OTP Sent', 'Please check your phone for the OTP');
           Get.to(() => const OtpScreen(login: true));
         },
         codeAutoRetrievalTimeout: (String verificationId) {
@@ -397,7 +395,7 @@ class AuthController extends GetxController {
       );
     } catch (e) {
       log('Error during phone login: $e');
-      Get.snackbar('Error', 'Failed to log in. Please try again.');
+      showAppMessage('Error', 'Failed to log in. Please try again.', isError: true);
     }
   }
 
@@ -408,10 +406,10 @@ class AuthController extends GetxController {
   //       smsCode: otpCode,
   //     );
   //     await _auth.signInWithCredential(credential);
-  //     Get.snackbar('Success', 'Phone number verified successfully');
+  //     showAppMessage('Success', 'Phone number verified successfully');
   //     Get.offAll(CustomNavBar());
   //   } catch (e) {
-  //     Get.snackbar('Error', 'Invalid OTP or Verification Failed');
+  //     showAppMessage('Error', 'Invalid OTP or Verification Failed');
   //   }
   // }
 
@@ -602,18 +600,18 @@ class AuthController extends GetxController {
       String typedEmail, String password, String name, BuildContext context) async {
     final email = typedEmail.trim().toLowerCase();
     if (email.isEmpty || password.isEmpty || name.isEmpty) {
-      Get.snackbar('Error', 'Please fill in all the fields');
+      showAppMessage('Error', 'Please fill in all the fields', isError: true);
       return;
     }
 
     bool isEmailValid = isValidEmail(email);
     if (!isEmailValid) {
-      Get.snackbar('Error', 'Invalid email format');
+      showAppMessage('Error', 'Invalid email format', isError: true);
       return;
     }
 
     if (password.length < 6) {
-      Get.snackbar('Error', 'Password must be at least 6 characters long');
+      showAppMessage('Error', 'Password must be at least 6 characters long', isError: true);
       return;
     }
 
@@ -631,7 +629,7 @@ class AuthController extends GetxController {
       
       if (currentUser == null) {
         Navigator.pop(context);
-        Get.snackbar('Error', 'No authenticated user found. Please verify your phone number first.');
+        showAppMessage('Error', 'No authenticated user found. Please verify your phone number first.', isError: true);
         return;
       }
 
@@ -643,8 +641,7 @@ class AuthController extends GetxController {
       final membershipAgreement = await getMembershipAgreement();
       if (!membershipAgreement['accepted']) {
         Navigator.pop(context);
-        Get.snackbar('Error',
-            'Membership agreement is required. Please sign the agreement first.');
+        showAppMessage('Error', 'Membership agreement is required. Please sign the agreement first.', isError: true);
         return;
       }
 
@@ -661,8 +658,7 @@ class AuthController extends GetxController {
         await currentUser.updatePassword(password);
       } else {
         Navigator.pop(context);
-        Get.snackbar('Error',
-            'You already started signing up with ${currentUser.email}. Please use that email to finish.');
+        showAppMessage('Error', 'You already started signing up with ${currentUser.email}. Please use that email to finish.', isError: true);
         return;
       }
 
@@ -677,17 +673,7 @@ class AuthController extends GetxController {
       String? referredBy;
 
       if (pendingReferralCode != null && pendingReferralCode.isNotEmpty) {
-        // Query Firestore to find user with matching referral code
-        final querySnapshot = await _firestore
-            .collection('users')
-            .where('referralCode', isEqualTo: pendingReferralCode)
-            .get();
-
-        if (querySnapshot.docs.isNotEmpty) {
-          // Get the first matching user's ID
-          referredBy = querySnapshot.docs.first.id;
-          log('Found referrer with ID: $referredBy');
-        }
+        referredBy = await findReferrerId(pendingReferralCode);
       }
 
       // Upload the signed agreement before saving the profile. If this fails,
@@ -700,8 +686,7 @@ class AuthController extends GetxController {
             await uploadLocalPdfToFirebase(localPdfPath, currentUser.uid);
         if (agreementPdfUrl == null) {
           Navigator.pop(context);
-          Get.snackbar(
-              'Error', 'Failed to upload agreement PDF. Please try again.');
+          showAppMessage('Error', 'Failed to upload agreement PDF. Please try again.', isError: true);
           return;
         }
       }
@@ -711,8 +696,7 @@ class AuthController extends GetxController {
             localSignaturePath, currentUser.uid);
         if (signatureImageUrl == null) {
           Navigator.pop(context);
-          Get.snackbar(
-              'Error', 'Failed to upload signature. Please try again.');
+          showAppMessage('Error', 'Failed to upload signature. Please try again.', isError: true);
           return;
         }
       }
@@ -754,21 +738,18 @@ class AuthController extends GetxController {
       await clearMembershipAgreement();
 
       Navigator.pop(context); // Close loading dialog
-      Get.snackbar('Success', 'Account created successfully!');
+      showAppMessage('Success', 'Account created successfully!');
       Get.offAll(const AuthPage());
     } on FirebaseAuthException catch (e) {
       Navigator.pop(context);
-      Get.snackbar(
-        'Error',
-        e.code == 'email-already-in-use'
+      showAppMessage('Error', e.code == 'email-already-in-use'
             ? 'This email is already registered with another account.'
-            : e.message ?? 'An error occurred during linking',
-      );
+            : e.message ?? 'An error occurred during linking', isError: true);
     } catch (e) {
       // Catch any other errors (network, Firestore, etc.)
       Navigator.pop(context);
       log('Unexpected error during signup: $e');
-      Get.snackbar('Error', 'An unexpected error occurred. Please try again.');
+      showAppMessage('Error', 'An unexpected error occurred. Please try again.', isError: true);
     }
   }
 
@@ -967,6 +948,8 @@ class AuthController extends GetxController {
       final prefs = await SharedPreferences.getInstance();
       await prefs.clear();
       log('Shared preferences cleared');
+      // The report also stays in memory, where the next member would see it
+      await AppData.shared.clearCreditReportData();
 
       // Clear the app's temp and cache directories
       final tempDir = await getTemporaryDirectory();
@@ -1062,18 +1045,17 @@ class AuthController extends GetxController {
       await clearSpecificAuthCacheFiles();
 
       // Show logout success message
-      Get.snackbar('Logged Out', 'You have successfully logged out.');
+      showAppMessage('Logged Out', 'You have successfully logged out.');
 
       // Add a short delay to ensure the UI updates and message is shown
       await Future.delayed(const Duration(milliseconds: 500));
 
-      // Force a complete navigation stack clear and go to onboarding
-      Get.offAll(() => const OnBoardingScreens(), predicate: (_) => false);
+      Get.offAll(() => const LoginPhoneScreen(), predicate: (_) => false);
 
       log('User logged out successfully');
     } catch (e) {
       log('Error during logout: $e');
-      Get.snackbar('Error', 'Failed to log out. Please try again.');
+      showAppMessage('Error', 'Failed to log out. Please try again.', isError: true);
     }
   }
 
@@ -1159,8 +1141,7 @@ class AuthController extends GetxController {
           if (difference.inHours > 1) {
             log('User registration incomplete for more than 1 hour, forcing sign out');
             await _auth.signOut();
-            Get.snackbar('Session Expired',
-                'Please sign up again to complete your registration');
+            showAppMessage('Session Expired', 'Please sign up again to complete your registration');
             return true;
           } else {
             // Check Firestore to see if they've started but not completed registration
@@ -1409,7 +1390,7 @@ class AuthController extends GetxController {
                 log('Auth token saved to shared preferences');
 
                 // User exists, go to home screen
-                Get.snackbar('Success', 'Logged in successfully');
+                showAppMessage('Success', 'Logged in successfully');
 
                 // Force refresh the profile controller to load the correct user data
                 final profileController = Get.find<ProfileController>();
@@ -1515,7 +1496,7 @@ class AuthController extends GetxController {
           log('Auth token saved to shared preferences');
 
           // User exists, go to home screen
-          Get.snackbar('Success', 'Logged in successfully');
+          showAppMessage('Success', 'Logged in successfully');
 
           // Force refresh the profile controller to load the correct user data
           final profileController = Get.find<ProfileController>();

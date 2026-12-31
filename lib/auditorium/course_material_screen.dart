@@ -11,6 +11,7 @@ import 'package:syncfusion_flutter_pdfviewer/pdfviewer.dart';
 import 'package:video_player/video_player.dart';
 import 'package:wakelock_plus/wakelock_plus.dart';
 
+import 'course_videos.dart';
 import 'model/course_model.dart';
 
 class CourseMaterialScreen extends StatefulWidget {
@@ -28,6 +29,7 @@ class _CourseMaterialScreenState extends State<CourseMaterialScreen> {
   String? _selectedFileTitle;
   VideoPlayerController? _videoPlayerController;
   ChewieController? _chewieController;
+  bool _hasVideoError = false;
   final PdfViewerController _pdfViewerController = PdfViewerController();
 
   @override
@@ -49,7 +51,15 @@ class _CourseMaterialScreenState extends State<CourseMaterialScreen> {
     try {
       final doc = await firestore.collection('courses').doc(courseId).get();
       if (doc.exists) {
-        return CourseModel.fromFirestore(doc.data()!, doc.id);
+        final course = CourseModel.fromFirestore(doc.data()!, doc.id);
+        return CourseModel(
+          id: course.id,
+          title: course.title,
+          description: course.description,
+          files: await loadCourseVideos(course),
+          thumbnailURL: course.thumbnailURL,
+          isPurchased: course.isPurchased,
+        );
       }
     } catch (error) {
       log("Error fetching course details: $error");
@@ -58,6 +68,7 @@ class _CourseMaterialScreenState extends State<CourseMaterialScreen> {
   }
 
   Future<void> _initializeVideoPlayer(String fileUrl) async {
+    if (_hasVideoError) setState(() => _hasVideoError = false);
     try {
       WakelockPlus.enable();
       _chewieController?.dispose();
@@ -112,6 +123,10 @@ class _CourseMaterialScreenState extends State<CourseMaterialScreen> {
       if (mounted) setState(() {});
     } catch (e) {
       log("Error initializing video player: $e");
+      // Ignore a failure from a lesson the member has already left.
+      if (mounted && _selectedFileUrl == fileUrl) {
+        setState(() => _hasVideoError = true);
+      }
     }
   }
 
@@ -157,6 +172,7 @@ class _CourseMaterialScreenState extends State<CourseMaterialScreen> {
     setState(() {
       _selectedFileUrl = null;
       _selectedFileTitle = null;
+      _hasVideoError = false;
       _chewieController?.dispose();
       _videoPlayerController?.dispose();
       _chewieController = null;
@@ -179,14 +195,25 @@ class _CourseMaterialScreenState extends State<CourseMaterialScreen> {
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
               children: [
-                const CircularProgressIndicator(
-                  color: AppColors.confidenceBlue,
-                ),
+                if (!_hasVideoError)
+                  const CircularProgressIndicator(
+                    color: AppColors.confidenceBlue,
+                  ),
                 SizedBox(height: 14.h),
                 Text(
-                  'Loading lesson video...',
+                  _hasVideoError
+                      ? 'This video could not be loaded.'
+                      : 'Loading lesson video...',
                   style: TextStyle(color: Colors.white, fontSize: 13.5.sp),
                 ),
+                if (_hasVideoError)
+                  TextButton(
+                    onPressed: () => _initializeVideoPlayer(_selectedFileUrl!),
+                    child: const Text(
+                      'Try again',
+                      style: TextStyle(color: Colors.white),
+                    ),
+                  ),
               ],
             ),
           ),

@@ -196,6 +196,9 @@ class PostModel {
     );
   }
   
+  /// Members reported this post and no admin has checked it since.
+  bool get isReported => reportCount > 0 || status == PostStatus.flagged;
+
   // Create a copy with updated fields
   PostModel copyWith({
     String? id,
